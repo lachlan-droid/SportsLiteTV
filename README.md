@@ -34,4 +34,6 @@ Account sign-in requires authorised `NUVIO_SUPABASE_URL` and `NUVIO_SUPABASE_ANO
 * Compare cold start, total PSS from `adb shell dumpsys meminfo tv.sportslite.player.debug`, guide scrolling, 20 channel changes and a 30-minute stream on 1 GB and 2 GB hardware. Test matching upstream and fork builds with the same account and channel. Record device model, app version and results before making performance claims.
 * For upstream fixes, fetch `upstream dev`, inspect individual commits and cherry-pick selected changes. Repeat the checks above before shipping.
 
+With ADB connected and the app open, run `python3 scripts/sample_tv_memory.py > build/guide.csv` while browsing. For a 30-minute stream run `python3 scripts/sample_tv_memory.py --samples 360 > build/playback.csv`. Add `--package tv.sportslite.player` for release builds. The script samples proportional set size every five seconds and prints the median and highest observed reading. Short spikes can fall between samples.
+
 Modified December 2026. See [GPLv3](LICENSE). Retain upstream notices and distribute the corresponding source with any distributed binaries as required by the licence.

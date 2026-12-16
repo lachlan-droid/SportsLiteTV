@@ -43,6 +43,7 @@ backups/
 .supabase_db.env
 scripts/*
 !scripts/verify_sports_lite.py
+!scripts/sample_tv_memory.py
 !scripts/generate-release-notes.sh
 !scripts/generate_release_notes.py
 !scripts/release_notes/
