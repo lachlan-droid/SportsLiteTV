@@ -202,7 +202,7 @@ class LiveTvRepository @Inject constructor(
             // Checking for playlist / guide updates uses the network and a lot of processing,
             // so when this starts with the app it waits a little, out of Nuvio's way.
             if (updateCheckDelayMs > 0 && _channels.value.isNotEmpty()) delay(updateCheckDelayMs)
-            refreshStale()
+            checkLaunchSources()
             firstCheckDone = true
             // Then keep checking while the app stays open. TV boxes keep the app running for
             // days (Home only sends it to the background), and the check used to happen only
@@ -215,7 +215,16 @@ class LiveTvRepository @Inject constructor(
         }
     }
 
-    /** Opening Live TV: update anything past its update time (the playlist or guide interval). */
+    /** A cold launch and a return to the foreground share the same per-source clock. */
+    private suspend fun checkLaunchSources() {
+        refreshQueue.submit(GuideRefreshRequest(automatic = true, launchCheck = true))
+    }
+
+    fun onLaunch() {
+        if (firstCheckDone) scope.launch { runCatching { checkLaunchSources() }.onFailure { Log.w(TAG, "Launch refresh failed", it) } }
+        else ensureLoaded()
+    }
+
     fun refreshIfStale() {
         // Not before the start-up check (the saved channels may not be read yet).
         if (!firstCheckDone) return
@@ -748,7 +757,7 @@ class LiveTvRepository @Inject constructor(
                     withContext(if (automatic) BackgroundWork.quietUpdate else Dispatchers.IO) {
                         if (request.rebuildChannels) rebuildLocked(matchGuide = false)
                         routineRun = quiet
-                        if (request.download) refreshBody(request.forcePlaylists, request.forceEpg, request.forceIds, automatic)
+                        if (request.download) refreshBody(request.forcePlaylists, request.forceEpg, request.forceIds, automatic, request.launchCheck)
                     }
                     val next = drain() ?: break
                     LIVE_REPORT.add("Update: queued changes included before matching the guide")
@@ -859,7 +868,8 @@ class LiveTvRepository @Inject constructor(
         forcePlaylists: Boolean,
         forceEpg: Boolean,
         forceIds: Set<String>,
-        automatic: Boolean
+        automatic: Boolean,
+        launchCheck: Boolean
     ) {
         val settings = prefs.currentSettings()
         val now = System.currentTimeMillis()
@@ -872,9 +882,8 @@ class LiveTvRepository @Inject constructor(
         for (pl in playlists) {
             waitForUpdateWindow(automatic)
             val file = playlistFile(pl.id)
-            val stale = !file.exists() ||
-                now - file.lastModified() > settings.playlistRefreshHours.coerceAtLeast(1) * HOUR
-            if (forcePlaylists || stale || pl.id in forceIds) {
+            val forced = forcePlaylists || pl.id in forceIds
+            if (LiteRefreshPolicy.playlistDue(now, file.lastModified(), launchCheck, pl.lastError != null, forced)) {
                 LIVE_REPORT.add("Checking playlist \"${pl.name}\" for updates")
                 setStatus(loading = true, message = statusText(R.string.iptv_repository_status_updating_playlist, pl.name))
                 val before = if (file.exists()) file.length() to file.lastModified() else null
@@ -926,9 +935,7 @@ class LiveTvRepository @Inject constructor(
 
             val lineup = xtreamLineupFile(pl) ?: continue
             val forceLineup = forcePlaylists || pl.id in forceIds
-            val lineupStale = !lineup.exists() ||
-                now - lineup.lastModified() > settings.playlistRefreshHours.coerceAtLeast(1) * HOUR
-            if (forceLineup || lineupStale) {
+            if (LiteRefreshPolicy.playlistDue(now, lineup.lastModified(), launchCheck, pl.lastError != null, forceLineup)) {
                 try {
                     val updated = download(
                         pl.lineupM3uUrl.orEmpty(), lineup, DEFAULT_UA,
@@ -961,8 +968,7 @@ class LiveTvRepository @Inject constructor(
         for (target in epgTargets) {
             waitForUpdateWindow(automatic)
             val file = epgFile(target.fileId)
-            val stale = !file.exists() ||
-                now - file.lastModified() > settings.epgRefreshHours.coerceAtLeast(1) * HOUR
+            val stale = LiteRefreshPolicy.guideDue(now, file.lastModified())
             // A playlist saved again (its login, user agent…): its own guide is downloaded again too.
             val forcedHere = target.sourceId in forceIds || target.playlistId in forceIds
             if (forceEpg || stale || forcedHere || guideHoles || (target.sourceId == null && changed && !file.exists())) {
@@ -4065,6 +4071,21 @@ class LiveTvRepository @Inject constructor(
                 tmp.delete()
                 error(statusText(R.string.iptv_repository_empty_response))
             }
+            // Providers sometimes return HTTP 200 and an empty #EXTM3U during an outage.
+            // Check the staged file before replacing a working lineup.
+            if (checkPlaylist) {
+                try {
+                    val playable = openMaybeGzip(tmp).bufferedReader().useLines { lines ->
+                        lines.any { it.trimStart().let { line ->
+                            line.startsWith("https://", true) || line.startsWith("http://", true)
+                        } }
+                    }
+                    if (!playable) throw IOException(statusText(R.string.iptv_repository_no_live_channels))
+                } catch (failure: Exception) {
+                    tmp.delete()
+                    throw failure
+                }
+            }
             val comparison = try { DownloadContent.compare(target, tmp, downloadedDecoded) }
             catch (error: Throwable) { tmp.delete(); throw error }
             fun rememberResponse() { runCatching {
@@ -4082,10 +4103,7 @@ class LiveTvRepository @Inject constructor(
                 return@withContext false
             }
             reportAs?.let { LIVE_REPORT.add("Guide \"$it\": downloaded, new copy ${sizeLabel(tmp.length())} zipped$serverDate") }
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
-                tmp.delete()
-            }
+            if (!tmp.renameTo(target)) { tmp.delete(); throw IOException("Could not replace cached data") }
             markChanged(target)
             DownloadContent.remember(target, comparison.decodedFingerprint)
             rememberResponse()
@@ -4424,7 +4442,7 @@ class LiveTvRepository @Inject constructor(
         if (error is HttpStatusException && (error.code == 401 || error.code == 403)) throw error
         Log.w(TAG, "Xtream API failed for ${pl.name}, trying get.php: ${error.message}")
         // Fallback: the classic one-shot playlist. If that fails too, report the API error.
-        runCatching { download(pl.resolvedUrl(), target, pl.userAgent) }
+        runCatching { download(pl.resolvedUrl(), target, pl.userAgent, checkPlaylist = true) }
             .onFailure { throw IllegalStateException(error.message ?: it.message) }
     }
 
@@ -4512,7 +4530,7 @@ class LiveTvRepository @Inject constructor(
             if (order.isNotEmpty()) runCatching {
                 groupOrderFile(pl.id).writeText(order.joinToString("\n") { it.replace('\n', ' ').replace('\r', ' ') })
             }
-            if (!tmp.renameTo(target)) { tmp.copyTo(target, overwrite = true); tmp.delete() }
+            if (!tmp.renameTo(target)) { tmp.delete(); throw IOException("Could not replace cached data") }
         } finally {
             if (tmp.exists()) tmp.delete()
         }
@@ -4596,10 +4614,7 @@ class LiveTvRepository @Inject constructor(
             tmp.delete()
             error(statusText(R.string.iptv_repository_no_live_channels))
         }
-        if (!tmp.renameTo(target)) {
-            tmp.copyTo(target, overwrite = true)
-            tmp.delete()
-        }
+        if (!tmp.renameTo(target)) { tmp.delete(); throw IOException("Could not replace cached data") }
     }
 
     /**

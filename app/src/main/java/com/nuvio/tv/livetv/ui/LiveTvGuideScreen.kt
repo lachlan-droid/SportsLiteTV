@@ -3160,10 +3160,6 @@ private fun GuideHeader(
             LiveText(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_settings_live_tv), size = 16.sp, weight = FontWeight.Bold, modifier = Modifier.weight(1f))
             status?.let { LiveText(it, color = NuvioTheme.colors.TextSecondary, size = 13.sp) }
             Spacer(Modifier.width(16.dp))
-            GuideMultiviewButton(onOpen = onMultiview, onDown = onGearDown)
-            Spacer(Modifier.width(6.dp))
-            GuideRecordingsButton(onOpen = onRecordings, onDown = onGearDown)
-            Spacer(Modifier.width(6.dp))
             GuideGearButton(Modifier.focusRequester(gearFocus), onOpen = onGear, onDown = onGearDown)
             Spacer(Modifier.width(10.dp))
             Row(
@@ -3320,10 +3316,6 @@ private fun GuideHeader(
         }
         // Recordings (●) and the ⚙ for the guide's display settings, in the corner of the panel.
         Row {
-            GuideMultiviewButton(onOpen = onMultiview, onDown = onGearDown)
-            Spacer(Modifier.width(6.dp))
-            GuideRecordingsButton(onOpen = onRecordings, onDown = onGearDown)
-            Spacer(Modifier.width(6.dp))
             GuideGearButton(Modifier.focusRequester(gearFocus), onOpen = onGear, onDown = onGearDown)
         }
         // Preview only (info panel off): keep it at the right, as usual.
@@ -4488,7 +4480,6 @@ private fun ChannelContextMenu(
                     onClick = onChooseStream
                 )
             }
-            item { MenuItem(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_gear_add_to_multiview), onClick = { com.nuvio.tv.livetv.multiview.MultiviewQueue.addAndAnnounce(menuContext, ch.key); onDismiss() }) }
             // On now, with catch-up or a recording running: start it over (right under Watch).
             if (!generated && canRestart && (program == null || (now >= program.startMs && now < program.stopMs))) item {
                 MenuItem(restartLabel ?: androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_guide_watch_from_beginning), onClick = onRestart)
@@ -4503,16 +4494,7 @@ private fun ChannelContextMenu(
                     // Wrong poster, or Find & stream opens a different title with the same name: pick the right one.
                     if (onFixMatch != null) item { MenuItem(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_od_fix_match), onClick = { onFixMatch(streamProgram) }) }
                 }
-                // Upcoming show: Remind me (or Cancel reminder), right in the long-press menu.
-                if (!generated && program != null && program.startMs > now) item {
-                    MenuItem(androidx.compose.ui.res.stringResource(if (reminderSet) com.nuvio.tv.R.string.iptv_guide_cancel_reminder else com.nuvio.tv.R.string.iptv_guide_remind_me), onClick = { onRemind(program) })
-                }
             }
-            item { MenuHeader(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.livetv_backups_record)) }
-            if (program != null && recordLabel != null) item { MenuItem(androidx.compose.ui.res.stringResource(recordLabel), onClick = { onRecord(program) }) }
-            if (program != null && seriesLabel != null) item { MenuItem(androidx.compose.ui.res.stringResource(seriesLabel), onClick = { onSeries(program) }) }
-            if (program != null && seriesLabel == com.nuvio.tv.R.string.livetv_backups_record_series) item { MenuItem(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.livetv_backups_record_new_episodes), onClick = { onSeriesNew(program) }) }
-            item { MenuItem(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.livetv_backups_schedule_recording), onClick = onScheduleRecording) }
             item { MenuHeader(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.livetv_backups_favorites_groups)) }
             if (inRecentGroup) item { MenuItem(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_guide_remove_from_recent), onClick = onRemoveRecent) }
             item { MenuItem(androidx.compose.ui.res.stringResource(if (isFavorite) com.nuvio.tv.R.string.livetv_backups_remove_favorite else com.nuvio.tv.R.string.livetv_backups_add_favorite), onClick = onToggleFavorite) }
@@ -5280,25 +5262,6 @@ private fun ProgramInfoDialog(
             // On now, on a catch-up channel: start it over.
             if (schedule == null && p != null && now >= p.startMs && now < p.stopMs && canRestart) {
                 LiveFocusRow(onClick = onRestart) { f -> LiveText(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_guide_watch_from_beginning), color = focusedTextColor(f)) }
-            }
-            // Reminders: a message a minute before it starts, wherever you are in Nuvio.
-            if (p != null && upcoming) {
-                LiveFocusRow(onClick = { onRemind(p) }) { f ->
-                    LiveText(androidx.compose.ui.res.stringResource(if (reminderSet) com.nuvio.tv.R.string.iptv_guide_cancel_reminder else com.nuvio.tv.R.string.iptv_guide_remind_me), color = focusedTextColor(f))
-                }
-            }
-            if (p != null && recordLabel != null) {
-                LiveFocusRow(onClick = { onRecord(p) }) { f -> LiveText(androidx.compose.ui.res.stringResource(recordLabel), color = focusedTextColor(f)) }
-            }
-            // The Calendar's bell (follow this show / put this movie on the Calendar).
-            infoBell?.let { b ->
-                LiveFocusRow(onClick = b.toggle) { f ->
-                    androidx.tv.material3.Icon(
-                        if (b.on) Icons.Default.NotificationsActive else Icons.Default.NotificationsNone,
-                        contentDescription = null, tint = focusedTextColor(f), modifier = Modifier.size(16.dp)
-                    )
-                    LiveText(androidx.compose.ui.res.stringResource(if (b.on) (if (b.isMovie) com.nuvio.tv.R.string.iptv_guide_on_calendar else com.nuvio.tv.R.string.iptv_guide_bell_on) else com.nuvio.tv.R.string.iptv_settings_bar_bell), color = focusedTextColor(f))
-                }
             }
             LiveFocusRow(onClick = onDismiss) { f -> LiveText(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.action_close), color = focusedTextColor(f)) }
         }

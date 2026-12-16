@@ -6,9 +6,13 @@ internal object LiveTvBufferPolicy {
 
     fun forDevice(effectiveHeapMb: Long, physicalRamBytes: Long): Budget {
         val heapMb = effectiveHeapMb.takeIf { it > 0L } ?: 512L
-        val bytes = ((heapMb shl 20) * 3 / 10).coerceIn(32L shl 20, 160L shl 20).toInt()
-        // A 2 GiB box may advertise the same large Java heap as a much larger device.
-        // Keep its existing cushion budget, but do not exceed it just to reach a time minimum.
+        // Bound Media3 compressed data independently of the heap advertised by TV firmware.
+        val limitMb = when (physicalRamBytes) {
+            in 1..(1152L shl 20) -> 32L
+            in 1..(2L shl 30) -> 48L
+            else -> 160L
+        }
+        val bytes = ((heapMb shl 20) * 3 / 10).coerceIn(32L shl 20, limitMb shl 20).toInt()
         val constrainedDevice = physicalRamBytes in 1..(2L shl 30)
         return Budget(bytes, heapMb >= 512L && !constrainedDevice)
     }

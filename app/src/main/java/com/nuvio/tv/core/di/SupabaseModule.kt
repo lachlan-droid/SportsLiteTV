@@ -61,7 +61,7 @@ object SupabaseModule {
         val rateLimitCoordinator = BackendRateLimitCoordinator()
         lateinit var client: SupabaseClient
         client = createSupabaseClient(
-            supabaseUrl = serverConfiguration.backendUrl,
+            supabaseUrl = serverConfiguration.backendUrl.ifBlank { "https://unconfigured.invalid" },
             supabaseKey = serverConfiguration.publishableKey
         ) {
             httpConfig {

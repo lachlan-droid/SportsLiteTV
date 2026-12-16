@@ -35,12 +35,16 @@ class SportsViewModel @Inject constructor(
     private val playback: LiveTvPlaybackController,
     private val livePrefs: LiveTvPreferences,
     private val liveRepo: LiveTvRepository,
-    private val recordings: com.nuvio.tv.livetv.record.LiveTvRecordingScheduler,
-    private val recorder: com.nuvio.tv.livetv.record.LiveTvRecorder,
     private val watchSelection: SportsWatchSelection,
     private val profiles: com.nuvio.tv.core.profile.ProfileManager,
     probeHost: SportsProbeHost,
 ) : ViewModel() {
+    internal val refreshStatus = liveRepo.status
+    internal val refreshFailed = livePrefs.playlists.map { sources ->
+        sources.any { it.liveEnabled && it.lastError != null }
+    }.distinctUntilChanged()
+    internal fun refreshPlaylists() = liveRepo.refreshAll()
+
     private val channelProbeHost = probeHost.bind(viewModelScope)
     internal val channelChecks get() = channelProbeHost.results
     internal val probeBlockedByPlayback get() = channelProbeHost.blockedByPlayback
@@ -162,13 +166,7 @@ class SportsViewModel @Inject constructor(
 
     private class PageInputs(val q: SportsPageQuery, val events: List<SportsEvent>, val known: List<SportsEvent>, val matches: Map<String, List<ChannelMatch>>)
 
-    /** Live TV's "record early" and "record late" minutes (Settings → Live TV → Recordings). */
-    val recordPadding: StateFlow<Pair<Int, Int>> = livePrefs.settings.map { it.recordPreMinutes to it.recordPostMinutes }
-        .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 2 to 5)
-
     init {
-        viewModelScope.launch { recordings.schedules.collect { SportsRecordings.update(it) } }
         repo.start()
         viewModelScope.launch {
             while (true) {
@@ -394,44 +392,6 @@ class SportsViewModel @Inject constructor(
     suspend fun isFirstVisit(): Boolean {
         val f = SportsFollows.fromJson(livePrefs.sportsMineJson.first())
         return !f.setUp && f.isEmpty
-    }
-
-    /**
-     * Records [ev] on [m]'s channel: from 5 minutes before the start (or Live TV's own "record
-     * early", if that's more) for [minutes] from the start, plus Live TV's "record late".
-     * Returns the message to show.
-     */
-    fun record(ev: SportsEvent, m: ChannelMatch, minutes: Int): String {
-        cancelPendingPlayback()
-        channelProbeHost.stop()
-        val pre = recordPadding.value.first * 60_000L
-        val extraEarly = (SportsRecordings.EARLY_MS - pre).coerceAtLeast(0L)
-        val league = SportsCatalog.league(ev.leagueId)
-        val program = EpgProgram(
-            startMs = ev.startMs - extraEarly,
-            stopMs = ev.startMs + minutes * 60_000L,
-            title = ev.title,
-            description = listOfNotNull(league?.name, displaySubtitle(context, ev)).joinToString(" · ").ifBlank { null }
-        )
-        return recordings.add(m.channel, program)
-    }
-
-    /** Your recordings (the game page lists a finished game's own recording). */
-    internal val recorded get() = recorder.recordings
-
-    /** The recording made of [ev] (same title, started around its kick-off), that can be played. */
-    internal fun recordingFor(ev: SportsEvent, list: List<com.nuvio.tv.livetv.record.LiveTvRecording>): com.nuvio.tv.livetv.record.LiveTvRecording? {
-        val key = SportsRecordings.titleKey(ev.title)
-        return list.filter { rec ->
-            rec.status != com.nuvio.tv.livetv.record.RecordingStatus.FAILED &&
-                SportsRecordings.titleKey(rec.title) == key &&
-                (if (rec.programStartMs > 0) rec.programStartMs else rec.startedAtMs) in (ev.startMs - 30 * 60_000L)..(ev.startMs + 90 * 60_000L) &&
-                recorder.playlistFile(rec).isFile
-        }.maxByOrNull { it.durationSec }
-    }
-
-    fun cancelRecording(ev: SportsEvent) {
-        SportsRecordings.forEvent(ev)?.let { recordings.cancel(it.id) }
     }
 
     suspend fun teams(league: League): List<TeamInfo> = repo.teams(league)

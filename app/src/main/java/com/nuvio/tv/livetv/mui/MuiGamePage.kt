@@ -234,7 +234,6 @@ internal fun MuiGamePage(
     val channelSort by vm.repo.channelOrder.collectAsStateWithLifecycle()
     val liveSettings by vm.liveSettings.collectAsStateWithLifecycle(initialValue = null)
     val playlists by vm.playlists.collectAsStateWithLifecycle(initialValue = null)
-    val recorded by vm.recorded.collectAsStateWithLifecycle()
 
     DisposableEffect(ev.id) {
         vm.repo.openGame(ev)
@@ -311,7 +310,7 @@ internal fun MuiGamePage(
         SportsVideos.merge(vod[ev.id].orEmpty(), vids[ev.id].orEmpty(), settings.showHighlights, settings.showCondensed)
     }
     val catchups = remember(ownChannels) { if (finished) ownChannels.filter { it.catchup }.take(3) else emptyList() }
-    val recording = remember(recorded, ev.id) { if (finished) vm.recordingFor(ev, recorded) else null }
+    val recording: com.nuvio.tv.livetv.record.LiveTvRecording? = null
     val replayCount = catchups.size + replays.size + (if (recording != null) 1 else 0)
 
     // ---- tabs
@@ -435,14 +434,6 @@ internal fun MuiGamePage(
                                     })
                             }
                         }
-                        if (ev.hasTime && !finished && ownChannels.isNotEmpty()) item {
-                            GameAction(if (rec) stringResource(R.string.msp_recording_set) else stringResource(R.string.mui_record), rec, off = Mui.Raised, height = 46.dp,
-                                vector = Icons.Filled.FiberManualRecord, tint = Mui.Live,
-                                requester = if (!rowsFirst && ev.state != GameState.PRE) entry else null,
-                                onClick = {
-                                    if (rec) { vm.cancelRecording(ev); LiveTvNotice.show(ctx.getString(R.string.iptv_sports_recording_cancelled)) } else recordOpen = true
-                                })
-                        }
                         val fromStart = matches.firstOrNull { it.catchup }
                         if (fromStart != null && ev.state == GameState.LIVE) item {
                             GameAction(stringResource(R.string.mui_from_the_start), false, off = Mui.Raised, height = 46.dp, vector = Icons.Filled.Replay, onClick = {
@@ -547,9 +538,6 @@ internal fun MuiGamePage(
     }
     }
 
-    if (recordOpen && ownChannels.isNotEmpty()) {
-        MuiRecordGameDialog(vm, ev, ownChannels.sortedByDescending { it.score }, league?.minutes ?: 180, onClose = { recordOpen = false }, onRecorded = { recordOpen = false })
-    }
     if (fixOpen) FixChannelDialog(ev, matches, hideScores, vm) { fixOpen = false }
     if (liveOpen) com.nuvio.tv.livetv.sports.EndedGameChannelsDialog(ev, matches, vm, onDismiss = { liveOpen = false }) { channel ->
         liveOpen = false

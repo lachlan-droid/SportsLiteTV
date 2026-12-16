@@ -606,7 +606,7 @@ fun LiveTvPlayerScreen(
         sportsGamesOpen = true
     }
     // The play bar's Multiview button works for any live channel (not only ones with a game).
-    val multiviewEligible = current != null && playback.catchupTitle == null && !playingRecording
+    val multiviewEligible = false
     fun openMultiview() {
         okHoldJob?.cancel()
         longPressFired = false

@@ -58,7 +58,7 @@ object NetworkFolderStore {
     /** The VPN's Full app mode reaches this address directly (home network only; see VpnHomeBypass). */
     internal fun tellVpn(context: Context, config: NetworkFolderConfig?) {
         val host = config?.activeHost?.trim()?.let { h -> if (h.count { it == ':' } == 1) h.substringBefore(':') else h }
-        com.nuvio.vpn.android.VpnHomeBypass.set(context.applicationContext, listOfNotNull(host))
+        Unit
     }
 
     private fun secure(context: Context) =

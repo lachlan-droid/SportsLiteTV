@@ -42,6 +42,7 @@ db/
 backups/
 .supabase_db.env
 scripts/*
+!scripts/verify_sports_lite.py
 !scripts/generate-release-notes.sh
 !scripts/generate_release_notes.py
 !scripts/release_notes/
@@ -62,4 +63,10 @@ logs
 AGENTS.md
 /PR.md
 docs/
+!/docs/
+/docs/*
+!/docs/UPSTREAM-README.md
+!/docs/upstream-workflows/
 status-page/
+
+/.sportslite-signing/

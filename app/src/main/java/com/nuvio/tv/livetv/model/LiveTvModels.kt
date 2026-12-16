@@ -548,7 +548,7 @@ data class LiveTvSettings(
     val openGroup: OpenGroup = OpenGroup.LAST,
     val openFullscreenOnSelect: Boolean = false,
     val infoBannerSeconds: Int = 5,
-    val playlistRefreshHours: Int = 24,
+    val playlistRefreshHours: Int = 6,
     val epgRefreshHours: Int = 12,
     val epgPastHours: Int = 24,
     val epgFutureDays: Int = 3,
@@ -614,7 +614,7 @@ data class LiveTvSettings(
      * The page the app opens on: HOME, LIVE_TV, ON_DEMAND or SPORTS. A new setting (not
      * [startPage], an older one that was taken out), so nobody starts somewhere they didn't pick.
      */
-    val openOn: String = "HOME",
+    val openOn: String = "SPORTS",
     /** The shape of the cards in the launcher's home-screen rows: WIDE, TALL or SQUARE. */
     val launcherCardShape: String = "WIDE",
     /** Change Logo's sources turned off, by key ("playlists", "guides", "tv-logos", "iptv-org", "tmdb"), comma-separated. */

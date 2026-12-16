@@ -334,30 +334,8 @@ class LiveTvRecordingScheduler @Inject constructor(
     @Volatile private var padPostMs = POST_MS
 
     /** Loads the schedules and sets their alarms (called when the app starts, or by an alarm). */
-    @OptIn(FlowPreview::class)
-    fun start() {
-        if (started) return
-        started = true
-        scope.launch {
-            prefs.settings.collect { st ->
-                padPreMs = st.recordPreMinutes.coerceAtLeast(0) * 60_000L
-                padPostMs = st.recordPostMinutes.coerceAtLeast(0) * 60_000L
-            }
-        }
-        scope.launch {
-            load()
-            armAll()
-            expandRepeats()
-            watchNetwork()
-            scope.launch { forgetDeletedPlaylists() }
-            // New guide listings: look for new airings of series.
-            repository.guideContentChanges.debounce(10_000).collect { if (_series.value.isNotEmpty()) expandSeries() }
-        }
-    }
+    fun start() = Unit
 
-    // ------------------------------------------------------------------ setting recordings
-
-    /** Extra time before and after recordings (Settings → Live TV → Recordings), in ms. */
     fun padding(): Pair<Long, Long> = padPreMs to padPostMs
 
     /** Extra time for an episode of series [seriesId]: its own times, else the Recordings setting. */
@@ -381,32 +359,7 @@ class LiveTvRecordingScheduler @Inject constructor(
      * A recording set by hand (Schedule a Recording): [title] from [startMs] to [stopMs] on
      * [channel], for channels with no listings. Recorded like a show from the guide.
      */
-    fun addManual(channel: LiveChannel, title: String, startMs: Long, stopMs: Long, days: Set<Int> = emptySet()): String {
-        if (days.isEmpty()) return add(channel, EpgProgram(startMs = startMs, stopMs = stopMs, title = title))
-        val cal = java.util.Calendar.getInstance().apply { timeInMillis = startMs }
-        val rule = RepeatRule(
-            id = "m" + System.nanoTime(),
-            channel = ChannelSnapshot.of(channel),
-            title = title,
-            minuteOfDay = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE),
-            lengthMin = ((stopMs - startMs) / 60_000L).toInt().coerceAtLeast(1),
-            days = days
-        )
-        scope.launch {
-            mutex.withLock { _repeats.value = _repeats.value + rule; save() }
-            expandRepeats()
-        }
-        val time = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(startMs))
-        return when (RepeatRule.daysKind(days)) {
-            RepeatRule.DaysKind.LIST -> context.getString(
-                R.string.iptv_rec_manual_recording_on_days, title, RepeatRule.daysLabel(context, days), time
-            )
-            else -> context.getString(
-                R.string.iptv_rec_manual_recording, title,
-                RepeatRule.daysLabel(context, days).lowercase(), time
-            )
-        }
-    }
+    fun addManual(channel: LiveChannel, title: String, startMs: Long, stopMs: Long, days: Set<Int> = emptySet()): String = "Recording is unavailable in Sports Lite TV"
 
     /** Stops a repeating recording (and cancels the airings it set that haven't started). */
     fun removeRepeat(id: String) {
@@ -425,11 +378,7 @@ class LiveTvRecordingScheduler @Inject constructor(
      * Sets [program] on [channel] to record. A show on now on a channel without catch-up starts
      * recording straight away. Returns a message to show.
      */
-    fun add(channel: LiveChannel, program: EpgProgram, seriesId: String? = null): String {
-        val (s, message) = prepare(channel, program, seriesId)
-        if (s != null) scope.launch { insert(s) }
-        return message
-    }
+    fun add(channel: LiveChannel, program: EpgProgram, seriesId: String? = null): String = "Recording is unavailable in Sports Lite TV"
 
     private suspend fun currentGuideOffset(): Long? = try {
         prefs.currentSettings().epgOffsetMinutes * 60_000L
@@ -582,35 +531,7 @@ class LiveTvRecordingScheduler @Inject constructor(
      * airings the guide marks as new). The airing it was picked from is recorded too when it
      * counts (it may be on now), so a later repeat of that episode isn't recorded instead.
      */
-    fun addSeries(channel: LiveChannel, program: EpgProgram, newOnly: Boolean = false): String {
-        val title = cleanTitle(program.title)
-        seriesFor(channel.key, title)?.let { return context.getString(R.string.iptv_rec_already_set, title) }
-        val rule = SeriesRule("r" + System.nanoTime(), ChannelSnapshot.of(channel), title, newOnly = newOnly)
-        val now = System.currentTimeMillis()
-        val takePicked = program.stopMs > now && (!newOnly || isNew(program))
-        scope.launch {
-            mutex.withLock {
-                _series.value = _series.value + rule
-                save()
-            }
-            var pickedEp: String? = null
-            if (takePicked) {
-                val (s, _) = prepare(channel, program, rule.id)
-                s?.let { insert(it) }
-                pickedEp = episodeKey(program.episode)
-                if (s == null) pickedEp?.let { ep ->
-                    // Recording now: remember the episode, so its repeats are skipped.
-                    mutex.withLock {
-                        _series.value = _series.value.map { r -> if (r.id == rule.id) r.copy(seen = r.seen + ep) else r }
-                        save()
-                    }
-                }
-            }
-            expandSeries()
-        }
-        return if (newOnly) context.getString(R.string.iptv_rec_recording_new_episodes_on, title, channel.name)
-        else context.getString(R.string.iptv_rec_recording_every_on, title, channel.name)
-    }
+    fun addSeries(channel: LiveChannel, program: EpgProgram, newOnly: Boolean = false): String = "Recording is unavailable in Sports Lite TV"
 
     /** Records upcoming guide airings with a title containing [keyword] on this channel. */
     suspend fun addKeyword(channel: LiveChannel, keyword: String): KeywordRecordingResult = withContext(Dispatchers.IO) {

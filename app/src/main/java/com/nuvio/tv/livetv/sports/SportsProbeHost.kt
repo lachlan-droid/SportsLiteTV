@@ -20,7 +20,6 @@ import com.nuvio.tv.livetv.model.LiveUserState
 import com.nuvio.tv.livetv.model.PlaylistSource
 import com.nuvio.tv.livetv.parental.ParentalControls
 import com.nuvio.tv.livetv.player.LiveTvPlaybackController
-import com.nuvio.tv.livetv.record.LiveTvRecorder
 import com.nuvio.tv.livetv.sports.probe.AndroidSportsChannelProbe
 import com.nuvio.tv.livetv.sports.probe.SportsProbeHistory
 import com.nuvio.tv.livetv.sports.probe.SportsProbeAccounts
@@ -54,7 +53,6 @@ class SportsProbeHost @Inject constructor(
     @ApplicationContext private val context: Context,
     private val engine: AndroidSportsChannelProbe,
     private val playback: LiveTvPlaybackController,
-    private val recorder: LiveTvRecorder,
     private val preferences: LiveTvPreferences,
     private val channels: LiveTvChannelStore,
     private val addons: AddonRepository,
@@ -130,7 +128,6 @@ class SportsProbeHost @Inject constructor(
         watch(BackgroundWork.nuvioPlaying) { queue.refresh() }
         watch(BackgroundWork.onDemandPlaying) { queue.refresh() }
         watch(LiveTvFullscreen.active) { queue.refresh() }
-        watch(recorder.recordings) { queue.refresh() }
         watch(probeHistory.cache.backupSwitches) { queue.refresh() }
         watch(profiles.activeProfileId) {
             accountChecks.reset()
@@ -333,8 +330,7 @@ class SportsProbeHost @Inject constructor(
     }
 
     private fun busy(): Boolean {
-        if (BackgroundWork.nuvioPlaying.value || BackgroundWork.onDemandPlaying.value || LiveTvFullscreen.active.value ||
-            recorder.recordings.value.any { it.isRecording }) return true
+        if (BackgroundWork.nuvioPlaying.value || BackgroundWork.onDemandPlaying.value || LiveTvFullscreen.active.value) return true
         val state = playback.state.value
         if (state.channelKey == null) return false
         // Let the preview finish tuning before the check opens another provider connection.

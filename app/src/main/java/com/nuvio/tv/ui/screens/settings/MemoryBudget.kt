@@ -20,7 +20,7 @@ object MemoryBudget {
     private const val LOW_HEAP_RATIO = 0.65
     private const val HIGH_HEAP_RATIO = 0.85
     private const val HIGH_HEAP_THRESHOLD_MB = 512L
-    private const val ONE_GB_CLASS_MAX_BYTES = (1.15 * 1024 * 1024 * 1024).toLong()
+    private const val LITE_DEVICE_MAX_BYTES = (2.0 * 1024 * 1024 * 1024).toLong()
     // The buffer allocator is on the Java heap; on low-RAM reserve a slice for the UI/decoder/caches
     // and give the rest to the buffer (a flat % of max heap overcommits and starves them).
     private const val LOW_HEAP_RESERVE_MB = 210L
@@ -140,7 +140,7 @@ object MemoryBudget {
     // that can't back it. Only that case is resized: half the heap, the same 1 GB class as
     // NuvioExoPlayerPerformanceHelper.getSafeNativeMemoryLimitMb().
     internal fun budgetHeapMb(maxHeapMb: Long, physicalRamBytes: Long): Long =
-        if (maxHeapMb >= HIGH_HEAP_THRESHOLD_MB && physicalRamBytes in 1 until ONE_GB_CLASS_MAX_BYTES) {
+        if (maxHeapMb >= HIGH_HEAP_THRESHOLD_MB && physicalRamBytes in 1 until LITE_DEVICE_MAX_BYTES) {
             maxHeapMb / 2
         } else {
             maxHeapMb

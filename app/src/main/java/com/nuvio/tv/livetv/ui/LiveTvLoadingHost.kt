@@ -66,16 +66,7 @@ fun LiveTvLoadingHost(navController: NavController) {
     } ?: return
     // Live TV fork: stop Live TV's sound whenever the app leaves the front, from any screen.
     PauseLiveTvInBackground(entry.liveTvPlayback())
-    val convertingRecording by com.nuvio.tv.livetv.data.BackgroundWork.recordingConversionActive.collectAsState()
-    if (convertingRecording) {
-        // A separate view contributes its own keep-awake request without clearing the player's flags.
-        androidx.compose.ui.viewinterop.AndroidView(
-            factory = { android.view.View(it).apply { keepScreenOn = true; importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO } },
-            modifier = Modifier.size(0.dp),
-        )
-    }
     val live by entry.liveTvRepository().status.collectAsState()
-    val vod by entry.onDemandRepository().status.collectAsState()
     // Wait for the saved preference before showing progress, so an opted-out TV never flashes it.
     val showImportProgress by remember(entry) {
         entry.liveTvPreferences().settings.map { it.showImportProgress }.distinctUntilChanged()
@@ -135,7 +126,6 @@ fun LiveTvLoadingHost(navController: NavController) {
     }
     val message = when {
         live.loading && !live.quiet && !live.silent -> live.message ?: stringResource(com.nuvio.tv.R.string.iptv_loading_updating_live_tv)
-        vod.loading && !vod.silent -> vod.message ?: stringResource(com.nuvio.tv.R.string.iptv_settings_importing_movies_and_series)
         else -> null
     }
     // How long it's been working, so a long first load reads as busy rather than stuck.

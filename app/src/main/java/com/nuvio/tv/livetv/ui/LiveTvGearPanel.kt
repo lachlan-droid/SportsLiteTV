@@ -430,13 +430,6 @@ internal fun GearPanel(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     var firstSet = false
                     fun f(): Modifier = if (!firstSet) { firstSet = true; Modifier.focusRequester(first) } else Modifier
-                    if (onRecord != null) GearTile(
-                        Icons.Default.FiberManualRecord, stringResource(if (recording) R.string.remote_button_stop else R.string.iptv_gear_record), if (recording) stringResource(R.string.iptv_gear_recording) else null,
-                        Modifier.weight(1f).then(f()).focusProperties { down = belowRecord }, iconTint = LIVE_RED,
-                        // Recording: stops it. Otherwise: how long to record; held, until you stop it.
-                        onClick = if (recording) onRecord else ({ page = "record" }),
-                        onLongClick = if (recording) null else ({ onStartRecording(null) })
-                    )
                     GearTile(Icons.Default.VolumeUp, stringResource(R.string.audio_dialog_title), audioLabel.ifBlank { null }, Modifier.weight(1f).then(f()), onClick = { page = "audio" })
                     GearTile(Icons.Default.ClosedCaption, stringResource(R.string.subtitle_dialog_title), stringResource(if (captionsOn) R.string.subtitle_on else R.string.playback_afr_off), Modifier.weight(1f).then(f()), onClick = { page = "subs" })
                     GearTile(
@@ -450,7 +443,6 @@ internal fun GearPanel(
                     // Watch from the beginning / Go live: first, where it's easiest to reach.
                     timeAction?.let { add(Triple(it, null, onTimeAction)) }
                     bell?.let { (label, value, action) -> add(Triple(label, value, action)) }
-                    onMultiview?.let { add(Triple(stringResource(R.string.iptv_gear_add_to_multiview), null, it)) }
                     add(Triple(stringResource(R.string.iptv_gear_screen_size), sizeLabel, { sizing = true }))
                     add(Triple(stringResource(R.string.iptv_gear_sleep_timer), sleepLabel, { page = "sleep" }))
                     add(Triple(stringResource(R.string.iptv_gear_previous_channel), null, onPrevious))

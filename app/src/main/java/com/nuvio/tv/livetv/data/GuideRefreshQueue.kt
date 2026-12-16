@@ -19,6 +19,7 @@ internal data class GuideRefreshRequest(
     val quiet: Boolean = false,
     // Update now downloads all sources. An explicit Full EPG Scan also reparses every file.
     val forceGuideRead: Boolean = forceEpg,
+    val launchCheck: Boolean = false,
 ) {
     fun merge(other: GuideRefreshRequest) = GuideRefreshRequest(
         download || other.download, rebuildChannels || other.rebuildChannels,
@@ -26,6 +27,7 @@ internal data class GuideRefreshRequest(
         forceIds + other.forceIds, automatic && other.automatic,
         (quiet || automatic) && (other.quiet || other.automatic),
         forceGuideRead || other.forceGuideRead,
+        launchCheck || other.launchCheck,
     )
 }
 

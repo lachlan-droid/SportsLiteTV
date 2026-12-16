@@ -118,7 +118,7 @@ internal enum class LiveTvPage(
     INTEGRATION(R.string.iptv_settings_live_tv, R.string.iptv_settings_how_live_tv_shows_up_in_the_rest, R.string.iptv_settings_integration)
 }
 
-private val LIVE_TABS = listOf(LiveTvPage.MAIN, LiveTvPage.GUIDE, LiveTvPage.PLAYBACK, LiveTvPage.RECORDINGS, LiveTvPage.INTEGRATION)
+private val LIVE_TABS = listOf(LiveTvPage.MAIN, LiveTvPage.GUIDE, LiveTvPage.PLAYBACK)
 
 /** The row of tabs across the top of Live TV settings; moving onto one shows it. */
 @Composable
@@ -388,7 +388,7 @@ internal fun LiveTvSettingsContent(
     val jump = LocalSettingsSearchJump.current
     var tab by remember(jump) { mutableStateOf(jump?.destination?.livePage ?: LiveTvPage.MAIN) }
     @Suppress("NAME_SHADOWING") val page = if (hub) tab else page
-    fun show(p: LiveTvPage) = page == LiveTvPage.ALL || page == p
+    fun show(p: LiveTvPage) = p in LIVE_TABS && (page == LiveTvPage.ALL || page == p)
     val flat = page != LiveTvPage.ALL && page != LiveTvPage.MAIN
     /** The first section takes the focus when you come in from the list on the left (the tab row does, in a hub). */
     val firstRequester = if (hub) null else initialFocusRequester
@@ -531,28 +531,10 @@ internal fun LiveTvSettingsContent(
                         )
                     }
                     SettingsActionRow(
-                        title = context.getString(R.string.iptv_settings_add_m3u_playlist),
-                        subtitle = context.getString(R.string.iptv_settings_a_channel_list_from_the_m3u_link_your),
-                        leadingIcon = Icons.Default.Add,
-                        onClick = { dialog = LiveDialog.AddM3u }
-                    )
-                    SettingsActionRow(
                         title = context.getString(R.string.iptv_settings_add_xtream_codes_login),
                         subtitle = context.getString(R.string.iptv_settings_sign_in_with_the_server_username_and_password),
                         leadingIcon = Icons.Default.Add,
                         onClick = { dialog = LiveDialog.AddXtream }
-                    )
-                    SettingsActionRow(
-                        title = context.getString(R.string.iptv_settings_add_stalker_ministra_portal),
-                        subtitle = context.getString(R.string.iptv_settings_use_the_portal_url_and_mac_address_supplied),
-                        leadingIcon = Icons.Default.Add,
-                        onClick = { dialog = LiveDialog.AddStalker }
-                    )
-                    SettingsActionRow(
-                        title = context.getString(R.string.iptv_addon_add_title),
-                        subtitle = context.getString(R.string.iptv_addon_add_subtitle),
-                        leadingIcon = Icons.Default.Add,
-                        onClick = { dialog = LiveDialog.AddFromAddon }
                     )
                     SubHeading(context.getString(R.string.iptv_settings_tv_guides_epg))
                     epgs.forEach { e ->
@@ -577,14 +559,7 @@ internal fun LiveTvSettingsContent(
                         leadingIcon = Icons.Default.Refresh,
                         onClick = { viewModel.refreshAll() }
                     )
-                    SettingsActionRow(
-                        context.getString(R.string.iptv_settings_check_playlists_for_updates_every), context.getString(R.string.iptv_settings_how_often_channel_lists_are_downloaded_again_from),
-                        hoursLabel(context, s.playlistRefreshHours), onClick = { dialog = LiveDialog.PlaylistRefresh }
-                    )
-                    SettingsActionRow(
-                        context.getString(R.string.iptv_settings_check_guides_for_updates_every), context.getString(R.string.iptv_settings_how_often_tv_listings_are_downloaded_again),
-                        hoursLabel(context, s.epgRefreshHours), onClick = { dialog = LiveDialog.EpgRefresh }
-                    )
+                    SettingsNote("Channels update on launch after 6 hours. The guide updates every 12 hours.")
                     SettingsToggleRow(
                         context.getString(R.string.iptv_settings_show_update_banners),
                         context.getString(R.string.iptv_settings_show_playlist_epg_and_on_demand_update_progress),
@@ -1348,35 +1323,6 @@ internal fun LiveTvSettingsContent(
                     )
                     SubHeading(context.getString(R.string.iptv_settings_pause_catch_up))
                     SettingsToggleRow(
-                        context.getString(R.string.iptv_settings_pause_and_rewind_live_tv),
-                        context.getString(R.string.iptv_settings_on_channels_without_catch_up_pausing_records_the),
-                        s.timeshiftEnabled,
-                        { update { it.copy(timeshiftEnabled = !it.timeshiftEnabled) } }
-                    )
-                    if (s.timeshiftEnabled) SettingsToggleRow(
-                        context.getString(R.string.iptv_settings_rewind_anytime),
-                        context.getString(R.string.iptv_settings_full_screen_channels_keep_a_rolling_recording_so),
-                        s.rewindAlways,
-                        { update { it.copy(rewindAlways = !it.rewindAlways) } }
-                    )
-                    if (s.timeshiftEnabled) {
-                        // Longer buffers when recordings go to a USB drive (far more room).
-                        val onDrive = s.recordingStorage.isNotEmpty()
-                        // 10 minutes by default: Fire TV Sticks and similar have little free space.
-                        val lengths = if (onDrive) listOf(10, 15, 30, 60, 120, 240) else listOf(10, 15, 30, 60, 120)
-                        SettingsActionRow(
-                            title = context.getString(R.string.iptv_settings_keep_up_to),
-                            subtitle = context.getString(R.string.iptv_settings_how_far_back_you_can_go_saved_to),
-                            value = context.getString(R.string.iptv_settings_buffer_estimate, context.resources.getQuantityString(R.plurals.iptv_settings_minutes_short, s.timeshiftMinutes, s.timeshiftMinutes), (s.timeshiftMinutes * 35).let { mb -> if (mb >= 1000) context.getString(R.string.iptv_settings_1f_gb, mb / 1024f) else context.getString(R.string.iptv_settings_1_s_mb, mb) }),
-                            onClick = {
-                                update { st ->
-                                    val i = lengths.indexOf(st.timeshiftMinutes)
-                                    st.copy(timeshiftMinutes = lengths[if (i < 0) 1 else (i + 1) % lengths.size])
-                                }
-                            }
-                        )
-                    }
-                    SettingsToggleRow(
                         context.getString(R.string.iptv_settings_faster_catch_up_skipping),
                         context.getString(R.string.iptv_settings_saves_a_replay_to_the_device_while_you),
                         s.catchupCache,
@@ -1390,7 +1336,8 @@ internal fun LiveTvSettingsContent(
                     )
                     SettingsNote(context.getString(R.string.iptv_settings_catch_up_time_shift_is_set_for_each))
                     SubHeading(context.getString(R.string.iptv_settings_connection))
-                    SettingsActionRow(
+                    if (MemoryBudget.isLowRamTier) SettingsNote("A small live buffer is selected for this device.")
+                    else SettingsActionRow(
                         title = context.getString(R.string.iptv_settings_buffer_size),
                         subtitle = context.getString(R.string.iptv_settings_larger_rides_out_a_slow_connection_or_provider),
                         value = when (s.bufferSize) { "none" -> context.getString(R.string.iptv_settings_none); "small" -> context.getString(R.string.iptv_settings_small); "large" -> context.getString(R.string.iptv_settings_large); "xlarge" -> context.getString(R.string.iptv_settings_extra_large_2); else -> context.getString(R.string.iptv_settings_normal) },
@@ -1410,12 +1357,7 @@ internal fun LiveTvSettingsContent(
                         s.autoReconnect,
                         { update { it.copy(autoReconnect = !it.autoReconnect) } }
                     )
-                    SettingsToggleRow(
-                        context.getString(R.string.iptv_settings_switch_to_a_backup_channel),
-                        context.getString(R.string.iptv_settings_backup_channel_description),
-                        s.autoBackupChannel,
-                        { update { it.copy(autoBackupChannel = !it.autoBackupChannel) } }
-                    )
+                    SettingsNote("If a live game stops playing, the next matching channel opens automatically.")
                 }
             }
 
@@ -1428,14 +1370,7 @@ internal fun LiveTvSettingsContent(
                     open = "listings" in open,
                     onToggle = { toggle("listings") }
                 ) {
-                    SettingsActionRow(
-                        context.getString(R.string.iptv_settings_days_ahead), context.getString(R.string.iptv_settings_how_far_into_the_future_the_guide_keeps),
-                        if (s.epgFutureDays == 1) context.getString(R.string.iptv_settings_1_day) else context.getString(R.string.iptv_settings_1_s_days, s.epgFutureDays), onClick = { dialog = LiveDialog.FutureDays }
-                    )
-                    SettingsActionRow(
-                        context.getString(R.string.iptv_settings_past_shows_kept), context.getString(R.string.iptv_settings_how_far_back_the_guide_keeps_shows_for),
-                        hoursLabel(context, s.epgPastHours), onClick = { dialog = LiveDialog.PastHours }
-                    )
+                    SettingsNote("Guide history covers 24 hours, with 3 days ahead.")
                     SettingsNote(context.getString(R.string.iptv_settings_guide_time_shift_is_set_for_each_guide))
                     val clearContext = androidx.compose.ui.platform.LocalContext.current
                     SettingsActionRow(
@@ -1672,24 +1607,6 @@ internal fun LiveTvSettingsContent(
                             onClick = { pinWrong = false; dialog = LiveDialog.PinRemove }
                         )
                     }
-                }
-            }
-
-            // ------------------------------------------------------------ Reminders
-            if (show(LiveTvPage.GUIDE)) item(key = "reminders") {
-                LiveSection(
-                    title = context.getString(R.string.iptv_settings_reminders),
-                    summary = if (user.reminders.isEmpty()) context.getString(R.string.iptv_settings_none_set) else context.getString(R.string.iptv_settings_1_s_upcoming, user.reminders.size),
-                    icon = Icons.Default.Notifications,
-                    open = "reminders" in open,
-                    onToggle = { toggle("reminders") }
-                ) {
-                    SettingsActionRow(
-                        context.getString(R.string.iptv_settings_upcoming_reminders),
-                        context.getString(R.string.iptv_settings_set_from_a_show_s_info_in_the),
-                        "${user.reminders.size}",
-                        onClick = { dialog = LiveDialog.Reminders }
-                    )
                 }
             }
 
@@ -2140,10 +2057,8 @@ internal fun LiveTvSettingsContent(
             },
             onDismiss = close,
             onSave = { _, _ -> },
-            toggleLive = context.getString(R.string.iptv_settings_include_tv_channels) to true,
-            toggle2 = context.getString(R.string.iptv_settings_include_movies_series_on_demand) to true,
             onSaveAll = { v, _, vod, live ->
-                if (v[1].isNotBlank()) viewModel.addXtream(v[0], v[1], v[2], v[3], importVod = vod, importLive = live, epgUrl = v[4],
+                if (v[1].isNotBlank()) viewModel.addXtream(v[0], v[1], v[2], v[3], importVod = false, importLive = true, epgUrl = v[4],
                     backupHosts = checkNotNull(com.nuvio.tv.livetv.model.XtreamBackupHosts.parse(v[5], v[1])))
                 close()
             }
@@ -2297,7 +2212,7 @@ internal fun LiveTvSettingsContent(
             } else if (src.isStalker) {
                 StalkerSourceDialog(src, hidePassword = com.nuvio.tv.livetv.parental.ParentalControls.hideLogins(s), onDismiss = close, onSave = { name, config, guide, vod, live, _ ->
                     viewModel.savePlaylist(src.copy(name = name, sourceType = "stalker", stalkerConfig = config,
-                        useEmbeddedEpg = guide, importVod = vod, importLive = live))
+                        useEmbeddedEpg = guide, importVod = false, importLive = true))
                     close()
                 })
             } else if (src.isXtream) {
@@ -2317,15 +2232,13 @@ internal fun LiveTvSettingsContent(
                             .takeIf { com.nuvio.tv.livetv.model.XtreamBackupHosts.parse(values[5], values[1]) == null }
                     },
                     toggle = context.getString(R.string.iptv_settings_load_built_in_guide) to src.useEmbeddedEpg,
-                    toggleLive = context.getString(R.string.iptv_settings_include_tv_channels) to src.importLive,
-                    toggle2 = context.getString(R.string.iptv_settings_include_movies_series_on_demand) to src.importVod,
                     onDismiss = close,
                     onSave = { _, _ -> },
                     onSaveAll = { v, t, vod, live ->
                         viewModel.savePlaylist(
                             src.copy(
                                 name = v[0], xtreamServer = v[1], xtreamUsername = v[2], xtreamPassword = v[3],
-                                userAgent = v[4], useEmbeddedEpg = t, importVod = vod, importLive = live,
+                                userAgent = v[4], useEmbeddedEpg = t, importVod = false, importLive = true,
                                 xtreamBackupHosts = checkNotNull(com.nuvio.tv.livetv.model.XtreamBackupHosts.parse(v[5], v[1]))
                             )
                         )
@@ -2341,7 +2254,6 @@ internal fun LiveTvSettingsContent(
                         FormField(context.getString(R.string.iptv_settings_user_agent_optional), "", src.userAgent)
                     ),
                     toggle = context.getString(R.string.iptv_settings_load_guide_linked_in_playlist) to src.useEmbeddedEpg,
-                    toggle2 = context.getString(R.string.iptv_settings_include_movies_series_on_demand) to src.importVod,
                     onDismiss = close,
                     onSave = { v, t ->
                         viewModel.savePlaylist(src.copy(name = v[0], url = v[1], userAgent = v[2], useEmbeddedEpg = t))

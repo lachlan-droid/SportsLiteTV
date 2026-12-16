@@ -150,12 +150,7 @@ class OnDemandRepository @Inject constructor(
      * hasn't run yet (it waits behind guide and playlist updates, and a stream list asked for
      * before then used to show none of your provider's copies).
      */
-    suspend fun contentReady(): Boolean {
-        if (_hasContent.value) return true
-        val has = withContext(Dispatchers.IO) { runCatching { db.hasAny() }.getOrDefault(false) }
-        if (has) _hasContent.value = true
-        return has
-    }
+    suspend fun contentReady() = false
 
     private val _version = MutableStateFlow(0)
     /** Goes up after every import, so screens reload. */
@@ -183,151 +178,21 @@ class OnDemandRepository @Inject constructor(
     private var started = false
 
     @Synchronized
-    fun start() {
-        if (started) return
-        started = true
-        scope.launch {
-            kotlinx.coroutines.flow.combine(hasContent, prefs.settings) { has, s -> has && s.onDemandInStreams && s.onDemandEnabled }
-                .collect { OnDemandStreams.offeredInStreams = it }
-        }
-        // "Hide non-English titles": switched on, titles labelled as another language are set
-        // aside at once, and the rest are checked in the background; either way, lists reload.
-        scope.launch(com.nuvio.tv.livetv.data.BackgroundWork.quiet) {
-            var first = true
-            prefs.settings.map { it.vodHideNonEnglish }.distinctUntilChanged().collect { on ->
-                hideForeign = on
-                if (first) {
-                    // At start-up lists already leave marked titles out; the background check
-                    // waits until the app has settled.
-                    first = false
-                    if (on) { kotlinx.coroutines.delay(START_DELAY_MS); startLanguageCheck() }
-                    return@collect
-                }
-                if (on) {
-                    runCatching { db.markForeignAll() }
-                    startLanguageCheck()
-                } else languages.stopSweep()
-                _version.value++
-            }
-        }
-        scope.launch {
-            // Auto-play may pick your provider's copy only when that's on and its tab is first.
-            prefs.settings.collect { s ->
-                OnDemandStreams.autoPlayAllowed = s.onDemandAutoPlay && s.onDemandStreamsPosition == "FIRST"
-                OnDemandStreams.tabPosition = s.onDemandStreamsPosition
-            }
-        }
-        // Start-up upkeep and the automatic catalog check: low priority, out of the screen's way.
-        scope.launch(com.nuvio.tv.livetv.data.BackgroundWork.quiet) {
-            // A failed check (database busy) keeps the current answer instead of hiding On Demand.
-            _hasContent.value = runCatching { db.hasAny() }.getOrDefault(_hasContent.value)
-            // The heavier work below waits a little, so it never competes with Nuvio's own
-            // start-up (Continue watching looks up each title's details with a short time limit;
-            // a busy box made those lookups miss, leaving the home hero without year, genres
-            // and description).
-            kotlinx.coroutines.delay(START_DELAY_MS)
-            // Release years for titles imported before years were read from their names.
-            runCatching { db.fillMissingYears() }
-            // Space freed since last time (a playlist removed, smaller catalogs) back to the box.
-            com.nuvio.tv.livetv.data.BackgroundWork.awaitIdle()
-            runCatching { db.compact() }
-            // Learn each provider's title tags (for catalogs imported before this existed).
-            runCatching {
-                db.loadPrefixes()
-                prefs.playlists.first().filter { it.hasVod && it.importVod }.forEach { pl ->
-                    if (!db.hasLearnedPrefixes(pl.id)) db.learnPrefixes(pl.id)
-                }
-                _version.value++
-            }
-            refresh(force = false)
-        }
-        // A login with movies and series that arrives or is switched on later (from Google Drive
-        // sync or a restore, which used to leave On Demand empty until "Update now" or a restart):
-        // import it straight away. One that's gone is dropped the same way.
-        scope.launch {
-            prefs.playlists
-                .map { list -> list.filter { it.enabled && it.hasVod && it.importVod }.map { it.id to if (it.isStalker) it.stalkerConfig else null }.toSet() }
-                .distinctUntilChanged()
-                .drop(1)
-                .collect { refreshSoon() }
-        }
-    }
+    fun start() = Unit
 
     /** Imports new providers and drops ones that were turned off (no re-download of the rest). */
-    fun refreshSoon() {
-        scope.launch(com.nuvio.tv.livetv.data.BackgroundWork.quiet) { kotlinx.coroutines.delay(1_500); refresh(force = false) }
-    }
+    fun refreshSoon() = Unit
 
-    fun refreshNow() {
-        scope.launch { refresh(force = true) }
-    }
+    fun refreshNow() = Unit
 
     /** "Update now" on one login: re-imports just that provider's movies and series. */
-    fun refreshNow(playlistId: String) {
-        scope.launch { kotlinx.coroutines.delay(500); refresh(force = true, onlyId = playlistId) }
-    }
+    fun refreshNow(playlistId: String) = Unit
 
     /**
      * Imports providers that are due (or all, when [force]); drops ones that were turned off.
      * With [onlyId], only that provider is imported (the others are kept as they are).
      */
-    suspend fun refresh(force: Boolean, onlyId: String? = null) = mutex.withLock {
-        val playlists = prefs.playlists.first().filter { it.enabled && it.hasVod && it.importVod }
-        if (force) infoCache.clear()
-        val keep = playlists.map { it.id }.toSet()
-        val dropped = runCatching { db.removeExcept(keep) }.getOrDefault(emptySet())
-        // A provider switched off forgets when it was last imported, so switching it back on
-        // imports it again straight away (it used to wait up to a day, with On Demand gone from
-        // the menu in the meantime).
-        dropped.forEach { prefs.setOnDemandImportTime(it, 0L) }
-        val stamps = prefs.onDemandImportTimes()
-        val now = System.currentTimeMillis()
-        for (pl in playlists) {
-            if (onlyId != null && pl.id != onlyId) continue
-            val last = stamps[pl.id] ?: 0L
-            if (!force && now - last < REFRESH_MS) continue
-            // Automatic imports wait while a movie or episode is playing in Nuvio's player, and
-            // while the guide is being built or Sports is finding channels.
-            if (!force) com.nuvio.tv.livetv.data.BackgroundWork.awaitIdle()
-            if (!force) {
-                com.nuvio.tv.livetv.data.BackgroundWork.awaitNoHeavy()
-                com.nuvio.tv.livetv.data.BackgroundWork.awaitRemoteIdle()
-            }
-            // The daily re-import of a catalog that's already there happens without a bubble
-            // (people took it for the app reloading everything); a first import still shows it.
-            quietImport = !force && last > 0L
-            _status.value = OnDemandStatus(true, text(R.string.iptv_status_importing_movies_series, pl.name), silent = quietImport)
-            lastProblem = null
-            // Movies and series import separately, so a problem with one keeps the other.
-            val movies = runCatching { importKind(pl, VodKind.MOVIE) }
-                .onFailure { if (pl.isStalker) Log.w(TAG, "Movies for ${pl.name} failed: ${problemText(pl, it)}") else Log.w(TAG, "Movies for ${pl.name} failed", it); lastProblem = text(R.string.iptv_status_import_movies_failed, pl.name, problemTextResolved(pl, it)) }
-            if (!force) com.nuvio.tv.livetv.data.BackgroundWork.awaitIdle()
-            if (!force) {
-                com.nuvio.tv.livetv.data.BackgroundWork.awaitNoHeavy()
-                com.nuvio.tv.livetv.data.BackgroundWork.awaitRemoteIdle()
-            }
-            val series = runCatching { importKind(pl, VodKind.SERIES) }
-                .onFailure { if (pl.isStalker) Log.w(TAG, "Series for ${pl.name} failed: ${problemText(pl, it)}") else Log.w(TAG, "Series for ${pl.name} failed", it); lastProblem = text(R.string.iptv_status_import_series_failed, pl.name, problemTextResolved(pl, it)) }
-            val ok = movies.isSuccess && series.isSuccess && lastProblem == null
-            lastProblem?.let { problemByPlaylist[pl.id] = it } ?: problemByPlaylist.remove(pl.id)
-            // Success: next import in a day. Failure: try again in an hour, not on every start.
-            prefs.setOnDemandImportTime(
-                pl.id,
-                if (ok) System.currentTimeMillis() else System.currentTimeMillis() - REFRESH_MS + 60 * 60 * 1000L
-            )
-            runCatching { db.learnPrefixes(pl.id) }
-            // Titles in another language, marked again (an import writes changed titles afresh).
-            runCatching { db.markForeign(pl.id) }
-            _version.value++
-        }
-        if (hideForeign) startLanguageCheck()
-        _hasContent.value = runCatching { db.hasAny() }.getOrDefault(_hasContent.value)
-        // A problem stays visible in Settings → Live TV → On Demand (no more silent failures).
-        // Every login's problem, not only the last one imported.
-        problemByPlaylist.keys.retainAll(keep)
-        quietImport = false
-        _status.value = OnDemandStatus(false, problemByPlaylist.values.joinToString("\n").ifBlank { null })
-    }
+    suspend fun refresh(force: Boolean, onlyId: String? = null) = Unit
 
     /** The import running now is a routine re-import (see [OnDemandStatus.silent]). */
     @Volatile private var quietImport = false
@@ -341,38 +206,7 @@ class OnDemandRepository @Inject constructor(
      * within TMDB's limits), and each title only once. Runs while the app is open; picks up
      * where it left off next time.
      */
-    fun startGenreFill() {
-        if (genreJob?.isActive == true) return
-        val key = com.nuvio.tv.BuildConfig.TMDB_API_KEY
-        if (key.isBlank()) return
-        // Low priority: it runs for a long time in the background, and mustn't slow the screen.
-        genreJob = scope.launch(com.nuvio.tv.livetv.data.BackgroundWork.quiet) {
-            var added = 0
-            var shownOnce = false
-            while (true) {
-                val batch = runCatching { db.needingGenres(40) }.getOrDefault(emptyList())
-                if (batch.isEmpty()) break
-                kotlinx.coroutines.coroutineScope {
-                    batch.chunked(10).map { part ->
-                        async {
-                            for (item in part) {
-                                val genres = tmdbGenres(item, key)
-                                runCatching { db.setGenre(item, genres.orEmpty()) }
-                                if (!genres.isNullOrBlank()) added++
-                                kotlinx.coroutines.delay(200) // 4 at a time × 5/s ≈ 20 a second
-                            }
-                        }
-                    }.forEach { it.await() }
-                }
-                val left = runCatching { db.countNeedingGenres() }.getOrDefault(0)
-                _genreProgress.value = if (left > 0) text(R.string.iptv_ondemand_adding_genres, left) else null
-                // Show the first genres soon after you switch to By genre, then every few hundred.
-                if (added >= if (shownOnce) 400 else 40) { _genreUpdates.value++; added = 0; shownOnce = true }
-            }
-            _genreProgress.value = null
-            _genreUpdates.value++
-        }
-    }
+    fun startGenreFill() = Unit
 
     /** "Action, Comedy" from TMDB for one title, "" if it has none, null if TMDB didn't answer. */
     private fun tmdbGenres(item: VodItem, key: String): String? {

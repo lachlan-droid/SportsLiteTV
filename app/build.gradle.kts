@@ -115,26 +115,24 @@ fun truthy(value: String?): Boolean {
 
 val buildingAppBundle = gradle.startParameter.taskNames.any { it.contains("bundle", ignoreCase = true) }
 val useDebugReleaseSigning = env("CI_USE_DEBUG_SIGNING").equals("true", ignoreCase = true)
-val useLocalFfmpegDecoder = truthy(
-    providers.gradleProperty("useLocalFfmpegDecoder").orNull
-        ?: env("USE_LOCAL_FFMPEG_DECODER")
-        ?: localProperties.getProperty("USE_LOCAL_FFMPEG_DECODER")
-)
+val signingDirectory = rootProject.file(".sportslite-signing")
+val localSigningPassword = signingDirectory.resolve("password").takeIf { it.isFile }?.readText()?.trim()
 val releaseStoreFilePath = env("NUVIO_RELEASE_STORE_FILE")
     ?: localProperties.getProperty("NUVIO_RELEASE_STORE_FILE")
+    ?: signingDirectory.resolve("release.p12").absolutePath
 val releaseKeyAliasValue = env("NUVIO_RELEASE_KEY_ALIAS")
-    ?: localProperties.getProperty("NUVIO_RELEASE_KEY_ALIAS", "nuviotv")
+    ?: localProperties.getProperty("NUVIO_RELEASE_KEY_ALIAS", "sportslite")
 val releaseKeyPasswordValue = env("NUVIO_RELEASE_KEY_PASSWORD")
-    ?: localProperties.getProperty("NUVIO_RELEASE_KEY_PASSWORD", "815787")
+    ?: localProperties.getProperty("NUVIO_RELEASE_KEY_PASSWORD") ?: localSigningPassword
 val releaseStorePasswordValue = env("NUVIO_RELEASE_STORE_PASSWORD")
-    ?: localProperties.getProperty("NUVIO_RELEASE_STORE_PASSWORD", "815787")
+    ?: localProperties.getProperty("NUVIO_RELEASE_STORE_PASSWORD") ?: localSigningPassword
 
 val dvrMpvVersion = "0.2.2"
 
 android {
     namespace = "com.nuvio.tv"
     compileSdk = 36
-    ndkVersion = "29.0.14206865"
+
 
     defaultConfig {
         applicationId = "com.nuvio.tv"
@@ -142,6 +140,7 @@ android {
             .orElse("androidx.test.runner.AndroidJUnitRunner")
             .get()
         minSdk = 24
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         targetSdk = 36
         versionCode = 1085
         versionName = "1.2.0-beta.6"
@@ -176,24 +175,6 @@ android {
         buildConfigField("String", "DEVICE_LOGIN_WEB_BASE_URL", "\"${localProperties.getProperty("DEVICE_LOGIN_WEB_BASE_URL", "https://nuvio.tv/link")}\"")
         buildConfigField("boolean", "DOVI_NATIVE_ENABLED", enableDoviNative.toString())
         buildConfigField("boolean", "DOVI_EXTRACTOR_HOOK_READY", doviExtractorHookReady.toString())
-        // libnuvioseekthumb (seek thumbnails) is always built; dovi_bridge only when enabled.
-        externalNativeBuild {
-            cmake {
-                arguments("-DNUVIO_BUILD_DOVI=${if (enableDoviNative) "ON" else "OFF"}")
-            }
-        }
-        if (enableDoviNative) {
-            externalNativeBuild {
-                cmake {
-                    arguments(
-                        "-DDOVI_ENABLE_LIBDOVI=${if (doviEnableRealLink) "ON" else "OFF"}",
-                        "-DDOVI_LIBDOVI_STATIC_LIB=${cmakePath(doviStaticLibPath)}",
-                        "-DDOVI_LIBDOVI_INCLUDE_DIR=${cmakePath(doviIncludeDirPath)}",
-                        "-DDOVI_LIBDOVI_PREBUILT_ROOT=${cmakePath(doviPrebuiltRootPath)}"
-                    )
-                }
-            }
-        }
         buildConfigField("String", "SUPPORTERS_API_BASE_URL", buildConfigString(localProperties.getProperty("SUPPORTERS_API_BASE_URL", "https://nuvio.tv/")))
         buildConfigField("String", "SUPPORT_URL", buildConfigString(localProperties.getProperty("SUPPORT_URL", "https://nuvio.tv/support")))
         buildConfigField("String", "AVATAR_PUBLIC_BASE_URL", "\"${localProperties.getProperty("AVATAR_PUBLIC_BASE_URL", "")}\"")
@@ -231,17 +212,11 @@ android {
         }
     }
 
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-        }
-    }
-
     signingConfigs {
         create("release") {
             keyAlias = releaseKeyAliasValue
             keyPassword = releaseKeyPasswordValue
-            storeFile = releaseStoreFilePath?.let(::file) ?: file("../nuviotv.jks")
+            storeFile = file(releaseStoreFilePath)
             storePassword = releaseStorePasswordValue
         }
     }
@@ -250,7 +225,7 @@ android {
         debug {
             buildConfigField("boolean", "FAST_TS_REWIND",
                 (providers.gradleProperty("fastTsRewind").orNull?.toBoolean() ?: true).toString())
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName("debug")
             isDebuggable = parseBooleanProperty(providers.gradleProperty("debuggable").orNull)
             isMinifyEnabled = false
 
@@ -364,22 +339,15 @@ android {
         buildConfig = true
     }
 
-    sourceSets {
-        getByName("main") {
-            jniLibs.srcDirs("src/main/jniLibs")
-            jniLibs.srcDir(layout.buildDirectory.dir("generated/usenet/jniLibs"))
-            jniLibs.srcDir(layout.buildDirectory.dir("generated/dvr/jniLibs"))
-            assets.srcDir(rootProject.file("native/dvr/licenses"))
-            assets.srcDir(rootProject.file("native/usenet/licenses"))
-        }
-    }
-
     packaging {
         jniLibs {
             useLegacyPackaging = true
-            keepDebugSymbols += "**/libnuvio_usenet.so"
-            // Audio Sync uses the JNI API; these unused native APIs duplicate runtime code.
-            excludes += listOf("lib/*/libsherpa-onnx-c-api.so", "lib/*/libsherpa-onnx-cxx-api.so")
+            // Live TV and Sports use Media3. Skip the VOD player and speech alignment binaries.
+            excludes += listOf(
+                "lib/*/libsherpa*.so", "lib/*/libonnxruntime*.so", "lib/*/libmpv.so",
+                "lib/*/libplayer.so", "lib/*/libmediainfo.so", "lib/*/libav*.so",
+                "lib/*/libsw*.so"
+            )
             // Keep one consistent native set across dependencies.
             pickFirsts += listOf(
                 "lib/*/libc++_shared.so",
@@ -454,32 +422,10 @@ if (livetvIsTestBuild) {
 }
 
 androidComponents {
-    onVariants(selector().withBuildType("debug")) { variant ->
-        val isPlaystore = variant.productFlavors.any { it.second == "playstore" }
-        variant.applicationId.set(if (isPlaystore) "com.nuvio.appdebug" else "com.nuvio.livetv")
-    }
-    // Live TV fork: release builds get their own app ID too, so they install next to official
-    // Nuvio and update the fork's earlier builds in place.
-    onVariants(selector().withBuildType("release")) { variant ->
-        val isPlaystore = variant.productFlavors.any { it.second == "playstore" }
-        // Test builds (-PlivetvTestBuild=true) get their own ID, so they install next to the
-        // real app instead of replacing it.
-        val testBuild = (findProperty("livetvTestBuild") as String?)?.toBoolean() == true
-        if (!isPlaystore) variant.applicationId.set(if (testBuild) "com.nuvio.livetv.test" else "com.nuvio.livetv")
-    }
-    // Only the full flavor ships the in-app updater.
-    onVariants(selector().withFlavor("distribution" to "full")) { variant ->
-        // AGP makes no ART profile for debuggable variants, and ART ignores .dm files for them anyway.
-        if (variant.debuggable) return@onVariants
-        val variantName = variant.name.replaceFirstChar { it.uppercase() }
-        val embedTask = tasks.register<EmbedUpdateDexMetadataTask>("embed${variantName}UpdateDexMetadata") {
-            dexMetadataDirectory.from(provider {
-                tasks.withType<CompileArtProfileTask>()
-                    .matching { it.name == "compile${variantName}ArtProfile" }
-                    .map { it.dexMetadataDirectory }
-            })
-        }
-        variant.sources.assets?.addGeneratedSourceDirectory(embedTask, EmbedUpdateDexMetadataTask::outputDirectory)
+    // Use the upstream distribution without plug-ins or a self-updater.
+    beforeVariants(selector().withFlavor("distribution" to "full")) { it.enable = false }
+    onVariants { variant ->
+        variant.applicationId.set("tv.sportslite.player" + if (variant.buildType == "debug") ".debug" else "")
     }
 }
 
@@ -576,8 +522,6 @@ val downloadAudioSyncRuntime by tasks.registering {
 }
 
 dependencies {
-    implementation(project(":vpn-android"))
-    implementation(project(":vpn-core"))
     implementation(files(sherpaOnnxAar).builtBy(downloadAudioSyncRuntime))
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     val composeBom = platform("androidx.compose:compose-bom:2026.05.01")
@@ -686,11 +630,7 @@ dependencies {
     ))
     add("fullImplementation", files("libs/lib-decoder-iamf-release.aar"))
     implementation(files("libs/lib-nuvio-engine-android-0.1.7.aar"))
-    if (useLocalFfmpegDecoder) {
-        implementation(project(":ffmpeg-decoder-downmix"))
-    } else {
-        implementation(files("libs/lib-decoder-ffmpeg-release.aar"))
-    }
+    implementation(files("libs/lib-decoder-ffmpeg-release.aar"))
 
     // libass - atlas-based subtitle rendering (from NuvioMedia/nuvio-libass)
     implementation(files("libs/nuvio-libass-release.aar"))
@@ -764,12 +704,3 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
-
-extra["usenetSdkDirectory"] = android.sdkDirectory.absolutePath
-extra["usenetNdkVersion"] = android.ndkVersion
-apply(from = rootProject.file("native/usenet/android.gradle.kts"))
-
-extra["dvrSdk"] = android.sdkDirectory.absolutePath
-extra["dvrNdk"] = android.ndkVersion
-extra["dvrMpvVersion"] = dvrMpvVersion
-apply(from = rootProject.file("native/dvr/android.gradle.kts"))

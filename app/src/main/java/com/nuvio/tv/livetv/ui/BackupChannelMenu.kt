@@ -126,18 +126,6 @@ internal fun BackupChannelMenu(
                         head(stringResource(R.string.livetv_backups_this_show))
                         item(bell.label) { bell.toggle(); onDismiss() }
                     }
-                    head(stringResource(R.string.livetv_backups_record))
-                    item(recordLabel) {
-                        when {
-                            recordingNow -> viewModel.toggleRecording(channel)
-                            program != null -> viewModel.toggleScheduled(channel, program)
-                            else -> viewModel.toggleRecording(channel)
-                        }
-                        onDismiss()
-                    }
-                    if (program != null && seriesLabel != null) item(seriesLabel) { LiveTvNotice.show(viewModel.toggleSeries(channel, program)); onDismiss() }
-                    if (program != null && seriesLabel == recordSeriesLabel) item(stringResource(R.string.livetv_backups_record_new_episodes)) { LiveTvNotice.show(viewModel.toggleSeries(channel, program, newOnly = true)); onDismiss() }
-                    item(stringResource(R.string.livetv_backups_schedule_recording)) { step = "manual" }
                     head(stringResource(R.string.livetv_backups_favorites_groups))
                     item(stringResource(if (isFavorite) R.string.livetv_backups_remove_favorite else R.string.livetv_backups_add_favorite)) { viewModel.toggleFavorite(channel); onDismiss() }
                     item(stringResource(R.string.livetv_backups_copy_to_group)) { step = "copy" }
@@ -178,31 +166,6 @@ internal fun BackupChannelMenu(
                         item { MenuHeader(stringResource(R.string.livetv_backups_this_show)) }
                         item { MenuItem(bell.label, onClick = { bell.toggle(); onDismiss() }) }
                     }
-                    item { MenuHeader(stringResource(R.string.livetv_backups_record), first = playing && !canRestart) }
-                    item {
-                        MenuItem(recordLabel, if (playing && !canRestart) Modifier.focusRequester(first) else Modifier) {
-                            when {
-                                recordingNow -> viewModel.toggleRecording(channel)
-                                program != null -> viewModel.toggleScheduled(channel, program)
-                                // No listings: record from now (an hour, as the play bar's Record does).
-                                else -> viewModel.toggleRecording(channel)
-                            }
-                            onDismiss()
-                        }
-                    }
-                    if (program != null && seriesLabel != null) item {
-                        MenuItem(seriesLabel) {
-                            LiveTvNotice.show(viewModel.toggleSeries(channel, program))
-                            onDismiss()
-                        }
-                    }
-                    if (program != null && seriesLabel == recordSeriesLabel) item {
-                        MenuItem(stringResource(R.string.livetv_backups_record_new_episodes)) {
-                            LiveTvNotice.show(viewModel.toggleSeries(channel, program, newOnly = true))
-                            onDismiss()
-                        }
-                    }
-                    item { MenuItem(stringResource(R.string.livetv_backups_schedule_recording), onClick = { step = "manual" }) }
                     item { MenuHeader(stringResource(R.string.livetv_backups_favorites_groups)) }
                     item {
                         MenuItem(stringResource(if (isFavorite) R.string.livetv_backups_remove_favorite else R.string.livetv_backups_add_favorite)) {

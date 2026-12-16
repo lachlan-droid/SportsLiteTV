@@ -1269,7 +1269,13 @@ private fun SportsHub(
                 SportsScoresToggle(settings.hideScores, labelPadding = labelPadding) {
                     viewModel.repo.updateSettings { it.copy(hideScores = !it.hideScores) }
                 }
-                FilterIcon("", stringResource(R.string.sharing_sec_multiview), false, labelPadding = labelPadding, vector = Icons.Outlined.GridView, labelOnFocus = true, onClick = onOpenMultiview)
+                val refresh by viewModel.refreshStatus.collectAsStateWithLifecycle()
+                val failed by viewModel.refreshFailed.collectAsStateWithLifecycle(initialValue = false)
+                SportsAction(when {
+                    refresh.loading -> "Refreshing…"
+                    failed || refresh.error != null -> "Retry"
+                    else -> "Refresh"
+                }, onClick = { if (!refresh.loading) viewModel.refreshPlaylists() })
                 if (rowsPage) {
                     FilterIcon("", stringResource(R.string.iptv_sports_follow_teams_leagues), false, labelPadding = labelPadding, vector = Icons.Outlined.Edit, labelOnFocus = true, onClick = onPick)
                 }
@@ -2004,20 +2010,6 @@ private fun GamePage(
     val sides = ev.ordered(sport)
     val showScore = ev.hasScore && !settings.hideScores
     val first = remember(ev.id) { FocusRequester() }
-    // Recording works from your own playlists' channels, not from an addon's streams.
-    val ownChannels = remember(matches) { matches.filter { it.channel.sourceId != SportsAddonSource.SOURCE_ID } }
-    var askRecord by remember(ev.id) { mutableStateOf(false) }
-    if (askRecord) {
-        val pad by viewModel.recordPadding.collectAsStateWithLifecycle()
-        RecordDialog(
-            ev = ev, matches = ownChannels, padding = pad, use24h = use24h, hideScores = settings.hideScores,
-            onRecord = { m, minutes ->
-                askRecord = false
-                playAfterChecks { LiveTvNotice.show(viewModel.record(ev, m, minutes)) }
-            },
-            onDismiss = { askRecord = false }
-        )
-    }
     val firstAction = remember(ev.id) { FocusRequester() }
     // Your sports addons (HighFly, StremVerse…): streams for this game, or replays once it's over.
     DisposableEffect(ev.id) {
@@ -2415,49 +2407,6 @@ private fun GamePage(
             if (replay != null && (ev.state == GameState.LIVE || ev.state == GameState.POST)) {
                 val m = f()
                 item { SportsAction(stringResource(R.string.iptv_sports_from_start), modifier = m, onClick = { playAfterChecks { onFromStart(replay) } }) }
-            }
-            if (ev.state == GameState.PRE && ev.hasTime) {
-                val m = f()
-                item {
-                    val on = follows.reminders.any { it.eventId == ev.id }
-                    SportsAction(if (on) stringResource(R.string.iptv_sports_reminder_set) else stringResource(R.string.iptv_sports_remind_me), modifier = m, selected = on, onClick = {
-                        viewModel.repo.toggleReminder(ev)
-                        LiveTvNotice.show(noticeContext.getString(if (on) R.string.iptv_sports_reminder_cancelled else R.string.iptv_sports_will_remind))
-                    })
-                }
-                // With a reminder: switch to the game by itself just before it starts.
-                if (follows.reminders.any { it.eventId == ev.id }) {
-                    item {
-                        val auto = follows.reminders.firstOrNull { it.eventId == ev.id }?.autoSwitch ?: settings.autoSwitch
-                        SportsAction(if (auto) stringResource(R.string.iptv_sports_auto_switch_on) else stringResource(R.string.iptv_sports_auto_switch), selected = auto, onClick = {
-                            viewModel.repo.setAutoSwitch(ev, !auto)
-                            LiveTvNotice.show(noticeContext.getString(if (auto) R.string.iptv_sports_will_ask_before_switching else R.string.iptv_sports_will_switch_before_start))
-                        })
-                    }
-                }
-            }
-            // Score alerts for just this game (its scores and the final result), when its teams aren't followed.
-            if ((ev.state == GameState.PRE || ev.state == GameState.LIVE) && sides.size == 2 && !settings.hideScores &&
-                !viewModel.repo.alertsFromFollows(ev, follows)
-            ) {
-                val m = f()
-                item {
-                    val on = follows.alertGames.any { it.eventId == ev.id }
-                    SportsAction(if (on) stringResource(R.string.iptv_sports_score_alerts_on) else stringResource(R.string.iptv_sports_score_alerts), modifier = m, selected = on, onClick = {
-                        viewModel.repo.toggleGameAlerts(ev)
-                        LiveTvNotice.show(noticeContext.getString(if (on) R.string.iptv_sports_score_alerts_off else R.string.iptv_sports_score_alerts_notice))
-                    })
-                }
-            }
-            // Record: pick the channel and how long.
-            if (ev.hasTime && (ev.state == GameState.PRE || ev.state == GameState.LIVE) && ownChannels.isNotEmpty()) {
-                val m = f()
-                item {
-                    val rec = isRecording(ev)
-                    SportsAction(if (rec) stringResource(R.string.iptv_sports_recording_set) else stringResource(R.string.iptv_gear_record), modifier = m, selected = rec, dot = Color(0xFFE53935), onClick = {
-                        if (rec) { viewModel.cancelRecording(ev); LiveTvNotice.show(noticeContext.getString(R.string.iptv_sports_recording_cancelled)) } else askRecord = true
-                    })
-                }
             }
             // Pin the live score to the corner (up to three games; shows while something plays).
             if (ev.state == GameState.LIVE && sides.size == 2 && showScore && settings.pinnedScores) {

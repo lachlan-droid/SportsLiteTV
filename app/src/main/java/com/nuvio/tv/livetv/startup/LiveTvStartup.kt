@@ -33,50 +33,11 @@ object LiveTvPreload {
     suspend fun start(context: android.content.Context) {
         if (started) return
         started = true
-        clearOldBuffers(context.applicationContext, System.currentTimeMillis())
         val entry = dagger.hilt.android.EntryPointAccessors.fromApplication(
             context.applicationContext, LiveTvStartupEntryPoint::class.java
         )
         // Matched profiles keep Nuvio's own settings the same (whether or not Live TV is used).
         runCatching { entry.profileMatchMirror().start() }
-        val prefs = entry.liveTvPreferences()
-        // Where you'd got to in recordings follows you between TVs and phones (account sync).
-        runCatching {
-            com.nuvio.tv.livetv.record.RecordingResume.startSync(
-                context.applicationContext, prefs.recordingWatched, prefs::editRecordingWatched
-            )
-        }
-        // Home (the first screen) is drawn first; the saved channel list and guide load a little
-        // after it, not during its loading: on a slow box that read took the processor and memory
-        // Home needed, and Home stuttered. Opening Live TV, Sports or a Home Live TV row loads them
-        // straight away (those screens ask for them themselves), so nothing waits on this. When
-        // the app opens on another page, Home is never drawn and this gives up after 30 s.
-        AppSettled.awaitDrawn(maxWaitMs = 30_000)
-        kotlinx.coroutines.delay(10_000)
-        val settings = prefs.settings.first()
-        val playlists = prefs.playlists.first()
-        if (!settings.showInSidebar || playlists.none { it.liveEnabled }) return
-        entry.liveTvRepository().ensureLoaded(updateCheckDelayMs = 20_000)
-    }
-}
-
-/**
- * Pause and Rewind Anytime buffers left behind when the app was closed or crashed mid-buffer
- * (up to about 35 MB a minute, in the app's own storage). Normally they were only cleared hours
- * later, the next time a buffer stopped. Buffers started from now on are left alone.
- */
-private fun clearOldBuffers(context: android.content.Context, before: Long) {
-    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-        runCatching {
-            val roots = listOf(java.io.File(context.cacheDir, "timeshift")) +
-                com.nuvio.tv.livetv.record.RecordingStorage.choices(context).map { it.timeshiftDir }
-            roots.distinct().forEach { root ->
-                root.listFiles()?.forEach { f ->
-                    val started = f.name.toLongOrNull() ?: 0L
-                    if (started < before - 1_000L) runCatching { f.deleteRecursively() }
-                }
-            }
-        }
     }
 }
 

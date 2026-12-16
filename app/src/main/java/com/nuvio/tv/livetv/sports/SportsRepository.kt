@@ -71,7 +71,7 @@ class SportsRepository @Inject constructor(
     private val channelStore: LiveTvChannelStore,
     private val guideDb: EpgDatabase,
     private val playback: LiveTvPlaybackController,
-    private val addonSource: SportsAddonSource,
+
     youTube: com.nuvio.tv.data.trailer.InAppYouTubeExtractor,
     private val probeHistory: SportsProbeHistory,
 ) {
@@ -115,7 +115,7 @@ class SportsRepository @Inject constructor(
     // Sports on/off is chosen per profile (Settings → Menu & Features): the shared settings
     // carry the first profile's choice, and each other profile's own choice sits on top.
     val settings: StateFlow<SportsSettings> = combine(prefs.sportsSettingsJson, prefs.sportsShowInSidebar) { json, flag ->
-        SportsSettings.fromJson(json).let { if (flag == null) it else it.copy(showInSidebar = flag) }
+        SportsSettings.fromJson(json).copy(showInSidebar = true, scoringAlerts = false, remindMyTeams = false, autoSwitch = false)
     }.stateIn(scope, SharingStarted.Eagerly, SportsSettings())
 
     private val savedFollows = prefs.sportsMineJson.map { SportsFollows.fromJson(it) }
@@ -671,11 +671,11 @@ class SportsRepository @Inject constructor(
     }
 
     /** Add-ons that give live game streams (Backups & Game Channels' order). */
-    suspend fun liveStreamAddonNames(): List<String> = addonSource.liveStreamAddonNames()
+    suspend fun liveStreamAddonNames(): List<String> = emptyList()
 
     /** An explicit live lookup for one game, independent of the replay cache. */
     internal suspend fun liveAddonsForEndedGame(ev: SportsEvent): List<LiveChannel> = withContext(Dispatchers.IO) {
-        addonSource.findLive(ev).map { it.channel }
+        emptyList<LiveChannel>()
     }
 
     // ---- games from the sports addons you have installed (see SportsAddonSource)
@@ -698,24 +698,9 @@ class SportsRepository @Inject constructor(
      */
     fun openGame(ev: SportsEvent) {
         findChannelsNow(ev)
-        addonJobs.remove(ev.id)?.cancel()
-        if (ev.state == GameState.POST) lookForVideos(ev)
         if (ev.state == GameState.POST) {
-            // Already being looked for since the card was highlighted: carry on with that.
-            val prefetch = replayPrefetch.takeForOpen(ev.id)
-            if (prefetch != null) {
-                addonJobs[ev.id] = prefetch
-                return
-            }
-            if (vodFresh(ev.id)) return
-        }
-        addonJobs[ev.id] = scope.launch {
-            var round = 0
-            while (kotlinx.coroutines.currentCoroutineContext().isActive) {
-                val got = lookInAddons(ev)
-                if (ev.state == GameState.POST || got || ++round >= 20) break
-                delay(90_000L)
-            }
+            lookForVideos(ev)
+            _addonVod.update { it + (ev.id to emptyList()) }
         }
     }
 
@@ -835,29 +820,9 @@ class SportsRepository @Inject constructor(
     suspend fun playableVideo(ch: LiveChannel): LiveChannel? =
         if (SportsVideos.needsResolving(ch)) videos.playable(ch) else ch
 
-    /** One look through your sports addons for [ev], shown add-on by add-on as each answers; true when something was found. */
     private suspend fun lookInAddons(ev: SportsEvent): Boolean {
-        fun show(found: SportsAddonSource.Found, done: Boolean) {
-            if (done || found.live.isNotEmpty()) _addonLive.update { it + (ev.id to found.live) }
-            if (done || found.vod.isNotEmpty()) _addonVod.update { it + (ev.id to found.vod) }
-            _vodAddons.update { it + (ev.id to found.vodAddons) }
-            _suggestNuvioSports.value = found.suggestNuvioSports
-        }
-        val found = try {
-            addonSource.find(ev) { show(it, false) }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            null
-        }
-        if (found != null) {
-            show(found, true)
-            if (ev.state == GameState.POST) vodAt[ev.id] = System.currentTimeMillis()
-        } else if (ev.state == GameState.POST) {
-            // Couldn't ask: show the "nothing found" text rather than "looking" forever.
-            _addonVod.update { it + (ev.id to emptyList()) }
-        }
-        return found != null && (found.live.isNotEmpty() || found.vod.isNotEmpty())
+        _addonVod.update { it + (ev.id to emptyList()) }
+        return false
     }
 
     /** The game page was closed: stop looking. */
@@ -1316,7 +1281,8 @@ class SportsRepository @Inject constructor(
         var lastColors = 0L
         var extrasJob: kotlinx.coroutines.Job? = null
         while (true) {
-            val active = foreground.value && (settings.value.showInSidebar || viewers.value > 0)
+            val roundStart = android.os.SystemClock.elapsedRealtime()
+            val active = foreground.value && (viewers.value > 0 || watching() || SportsLive.pins.value.isNotEmpty())
             if (active) indexMaxAge = if (sportsCatching { scoresWatched(System.currentTimeMillis()) }.getOrDefault(true)) MINUTE else 5 * MINUTE
             // While video plays (Multiview, Live TV full screen, a movie) the scores are read on
             // the low-priority threads, so the players get to the processor first. With four
@@ -1382,13 +1348,7 @@ class SportsRepository @Inject constructor(
                     launch { extras() }
                 }
             }
-            // Every 10 s with Sports on screen; every 20 s while video plays over it (Multiview,
-            // full screen), which still keeps the scores on screen current.
-            val wait = when {
-                viewers.value > 0 && !watching() -> 10_000L
-                viewers.value > 0 -> 20_000L
-                else -> 30_000L
-            }
+            val wait = (60_000L - (android.os.SystemClock.elapsedRealtime() - roundStart)).coerceAtLeast(1_000L)
             lastKick = kick.value
             withTimeoutOrNull(wait) { kick.first { it != lastKick } }
         }
@@ -1724,7 +1684,7 @@ class SportsRepository @Inject constructor(
      */
     private val smallMemory: Boolean by lazy {
         val max = Runtime.getRuntime().maxMemory()
-        max in 1 until Long.MAX_VALUE && max <= 300L * 1024 * 1024
+        MemoryBudget.isLowRamTier || max in 1 until Long.MAX_VALUE && max <= 300L * 1024 * 1024
     }
 
     /** Memory more than 70% used: leave leagues nobody is looking at for a later round. */

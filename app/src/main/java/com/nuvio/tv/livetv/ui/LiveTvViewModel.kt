@@ -2004,31 +2004,10 @@ class LiveTvViewModel @Inject constructor(
     val seriesRules = scheduler.series
 
     /** Record a show from the guide (or cancel it if it's already set). */
-    fun toggleScheduled(channel: LiveChannel, program: EpgProgram, onResult: (String) -> Unit = com.nuvio.tv.livetv.record.LiveTvNotice::show) {
-        if (scheduler.isScheduled(channel.key, program)) {
-            scheduler.cancel(channel.key, program.startMs)
-            onResult(string(R.string.iptv_sports_recording_cancelled))
-            return
-        }
-        // On now, on a channel without catch-up: record it now (sharing the connection if you're
-        // watching it). With catch-up, the whole show is saved from catch-up after it ends.
-        val now = System.currentTimeMillis()
-        if (channel.catchup == null && now >= program.startMs && now < program.stopMs && recorder.activeFor(channel.key) == null) {
-            if (LiveTvRepository.isPlaceholderTitle(program.title)) toggleRecording(channel, onResult)
-            else startRecording(channel, program.stopMs + settings.value.recordPostMinutes.coerceAtLeast(0) * 60_000L, program, onResult)
-            return
-        }
-        onResult(scheduler.add(channel, program))
-    }
+    fun toggleScheduled(channel: LiveChannel, program: EpgProgram, onResult: (String) -> Unit = com.nuvio.tv.livetv.record.LiveTvNotice::show) { onResult("Recording unavailable") }
 
     /** Record every airing of this show on this channel (or stop that). Returns a message. */
-    fun toggleSeries(channel: LiveChannel, program: EpgProgram, newOnly: Boolean = false): String {
-        scheduler.seriesFor(channel.key, titleMarks(program.title).title)?.let {
-            scheduler.removeSeries(it.id)
-            return string(R.string.iptv_guide_stopped_recording_series, it.title)
-        }
-        return scheduler.addSeries(channel, program, newOnly)
-    }
+    fun toggleSeries(channel: LiveChannel, program: EpgProgram, newOnly: Boolean = false): String = "Recording unavailable"
 
     fun isSeries(channel: LiveChannel, program: EpgProgram): Boolean =
         scheduler.seriesFor(channel.key, titleMarks(program.title).title) != null
@@ -2042,14 +2021,7 @@ class LiveTvViewModel @Inject constructor(
      * you're watching this channel, you carry on watching from the recording, so one connection
      * to the provider does both. Reports preparation and completion without blocking the UI.
      */
-    fun toggleRecording(channel: LiveChannel, onResult: (String) -> Unit = com.nuvio.tv.livetv.record.LiveTvNotice::show) {
-        recorder.activeFor(channel.key)?.let { running ->
-            recorder.stop(running.id)
-            onResult(string(R.string.iptv_guide_recording_stopped))
-            return
-        }
-        startRecording(channel, showEndStopMs(channel) ?: (System.currentTimeMillis() + 60 * 60_000L), onResult)
-    }
+    fun toggleRecording(channel: LiveChannel, onResult: (String) -> Unit = com.nuvio.tv.livetv.record.LiveTvNotice::show) { onResult("Recording unavailable") }
 
     /** When "until the show ends" stops: the show on now's end plus Keep Recording After. Null with no listing. */
     fun showEndStopMs(channel: LiveChannel): Long? {
@@ -2066,10 +2038,7 @@ class LiveTvViewModel @Inject constructor(
      */
     private val startingRecordings = HashSet<String>()
 
-    fun startRecording(channel: LiveChannel, stopAtMs: Long?, onResult: (String) -> Unit) {
-        val show = currentProgram(channel.key, System.currentTimeMillis())?.takeIf { !LiveTvRepository.isPlaceholderTitle(it.title) }
-        startRecording(channel, stopAtMs, show, onResult)
-    }
+    fun startRecording(channel: LiveChannel, stopAtMs: Long?, onResult: (String) -> Unit) { onResult("Recording unavailable") }
 
     private fun startRecording(channel: LiveChannel, stopAtMs: Long?, show: EpgProgram?, onResult: (String) -> Unit) {
         recorder.activeFor(channel.key)?.let { onResult(string(R.string.iptv_guide_already_recording)); return }

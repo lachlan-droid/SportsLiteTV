@@ -749,7 +749,12 @@ class LiveTvPreferences @Inject internal constructor(
     }
 
     val playlists: Flow<List<PlaylistSource>> = store.data
-        .map { p -> playlistsMemo.get(p, null, 0) { decodePlaylists(p[Keys.playlists]) } }
+        .map { p -> playlistsMemo.get(p, null, 0) {
+            // Only project the active list. Preserve unsupported sources in shared account storage.
+            decodePlaylists(p[Keys.playlists]).filter { it.isXtream }.map {
+                it.copy(importVod = false, importLive = true)
+            }
+        } }
         .distinctUntilChanged()
 
     val epgSources: Flow<List<EpgSource>> = store.data
@@ -780,7 +785,7 @@ class LiveTvPreferences @Inject internal constructor(
     private fun buildSettings(p: Preferences): LiveTvSettings {
         val d = LiveTvSettings()
         return LiveTvSettings(
-            showInSidebar = p[Keys.showInSidebar] ?: d.showInSidebar,
+            showInSidebar = true,
             showChannelNames = p[Keys.showNames] ?: d.showChannelNames,
             twoLineChannelNames = p[Keys.twoLineNames] ?: d.twoLineChannelNames,
             detailedGuideRows = p[Keys.detailedRows] ?: d.detailedGuideRows,
@@ -805,13 +810,13 @@ class LiveTvPreferences @Inject internal constructor(
                 ?: if (p[Keys.rememberGroup] ?: d.rememberLastGroup) OpenGroup.LAST else OpenGroup.DEFAULT,
             openFullscreenOnSelect = p[Keys.fullscreenOnSelect] ?: d.openFullscreenOnSelect,
             infoBannerSeconds = p[Keys.bannerSeconds] ?: d.infoBannerSeconds,
-            playlistRefreshHours = p[Keys.playlistRefresh] ?: d.playlistRefreshHours,
-            epgRefreshHours = p[Keys.epgRefresh] ?: d.epgRefreshHours,
-            epgPastHours = p[Keys.epgPast] ?: d.epgPastHours,
-            epgFutureDays = p[Keys.epgFuture] ?: d.epgFutureDays,
+            playlistRefreshHours = LiteRefreshPolicy.PLAYLIST_HOURS,
+            epgRefreshHours = LiteRefreshPolicy.GUIDE_HOURS,
+            epgPastHours = LiteRefreshPolicy.HISTORY_HOURS,
+            epgFutureDays = LiteRefreshPolicy.FUTURE_DAYS,
             use24HourClock = p[Keys.clock24] ?: d.use24HourClock,
             autoReconnect = p[Keys.autoReconnect] ?: d.autoReconnect,
-            autoBackupChannel = p[Keys.autoBackupChannel] ?: d.autoBackupChannel,
+            autoBackupChannel = true,
             hideStrayEntries = p[Keys.hideStrayEntries] ?: d.hideStrayEntries,
             catchupCache = p[Keys.catchupCache] ?: d.catchupCache,
             channelSort = p[Keys.channelSort]?.let { runCatching { ChannelSort.valueOf(it) }.getOrNull() } ?: d.channelSort,
@@ -821,8 +826,8 @@ class LiveTvPreferences @Inject internal constructor(
             guideSearchCatalog = p[Keys.guideSearchCatalog] ?: d.guideSearchCatalog,
             guideSearchOnDemand = p[Keys.guideSearchOnDemand] ?: d.guideSearchOnDemand,
             onDemandSearchLive = p[Keys.vodSearchLive] ?: d.onDemandSearchLive,
-            onDemandSearchCatalog = p[Keys.vodSearchCatalog] ?: d.onDemandSearchCatalog,
-            onDemandSearchOnDemand = p[Keys.vodSearchOnDemand] ?: d.onDemandSearchOnDemand,
+            onDemandSearchCatalog = false,
+            onDemandSearchOnDemand = false,
             showAllChannelsGroup = p[Keys.showAllGroup] ?: d.showAllChannelsGroup,
             resumeLastInPreview = p[Keys.resumeInPreview] ?: d.resumeLastInPreview,
             showGroupCounts = p[Keys.showGroupCounts] ?: d.showGroupCounts,
@@ -840,7 +845,7 @@ class LiveTvPreferences @Inject internal constructor(
             overlayShowDetails = p[Keys.overlayShowDetails] ?: d.overlayShowDetails,
             startOnLiveTv = p[Keys.startOnLiveTv] ?: d.startOnLiveTv,
             startPage = p[Keys.startPage] ?: d.startPage,
-            openOn = p[Keys.openOn] ?: d.openOn,
+            openOn = "SPORTS",
             launcherCardShape = p[Keys.launcherCardShape] ?: d.launcherCardShape,
             logoSourcesOff = p[Keys.logoSourcesOff] ?: d.logoSourcesOff,
             catchupPreferHls = p[Keys.catchupPreferHls] ?: d.catchupPreferHls,
@@ -852,10 +857,10 @@ class LiveTvPreferences @Inject internal constructor(
             showFrameRate = p[Keys.showFrameRate] ?: d.showFrameRate,
             // Before the three choices it was on or off; on worked like "On start/stop".
             frameRateMode = p[Keys.frameRateMode] ?: if (p[Keys.matchFrameRate] == true) "START_STOP" else d.frameRateMode,
-            onDemandInSidebar = p[Keys.onDemandInSidebar] ?: d.onDemandInSidebar,
+            onDemandInSidebar = false,
             // Missing on older setups: On, so "off" from before becomes "Off the menu only" (stream list and Search come back).
-            onDemandEnabled = p[Keys.onDemandEnabled] ?: d.onDemandEnabled,
-            recordingsInSidebar = p[Keys.recordingsInSidebar] ?: d.recordingsInSidebar,
+            onDemandEnabled = false,
+            recordingsInSidebar = false,
             sideMenuOrder = p[Keys.sideMenuOrder] ?: d.sideMenuOrder,
             sideMenuHidden = p[Keys.sideMenuHidden] ?: d.sideMenuHidden,
             calendarInMenu = p[Keys.calendarInMenu] ?: d.calendarInMenu,
@@ -870,7 +875,7 @@ class LiveTvPreferences @Inject internal constructor(
             calendarOkAction = p[Keys.calendarOkAction] ?: d.calendarOkAction,
             calendarHideWatched = p[Keys.calendarHideWatched] ?: d.calendarHideWatched,
             calendarSports = p[Keys.calendarSports] ?: d.calendarSports,
-            onDemandInStreams = p[Keys.onDemandInStreams] ?: d.onDemandInStreams,
+            onDemandInStreams = false,
             onDemandStreamsPosition = p[Keys.onDemandStreamsPosition] ?: d.onDemandStreamsPosition,
             onDemandAutoPlay = p[Keys.onDemandAutoPlay] ?: d.onDemandAutoPlay,
             onDemandPlayDirect = p[Keys.onDemandPlayDirect] ?: d.onDemandPlayDirect,
@@ -890,7 +895,7 @@ class LiveTvPreferences @Inject internal constructor(
             browseByChannelName = p[Keys.browseByChannelName] ?: d.browseByChannelName,
             showPlaylistInInfo = p[Keys.showPlaylistInInfo] ?: d.showPlaylistInInfo,
             showNowLine = p[Keys.showNowLine] ?: d.showNowLine,
-            modernInterface = p[Keys.modernInterface] ?: d.modernInterface,
+            modernInterface = false,
             modernMotion = p[Keys.modernMotion] ?: d.modernMotion,
             modernCardGradient = p[Keys.modernCardGradient] ?: d.modernCardGradient,
             modernFullBar = p[Keys.modernFullBar] ?: d.modernFullBar,
@@ -932,12 +937,12 @@ class LiveTvPreferences @Inject internal constructor(
             homeRowOpensGuide = p[Keys.homeRowOpensGuide] ?: d.homeRowOpensGuide,
             homeRowShowNext = p[Keys.homeRowShowNext] ?: d.homeRowShowNext,
             homeRowCompact = p[Keys.homeRowCompact] ?: d.homeRowCompact,
-            bufferSize = p[Keys.bufferSize] ?: d.bufferSize,
+            bufferSize = if (com.nuvio.tv.ui.screens.settings.MemoryBudget.isLowRamTier) "small" else p[Keys.bufferSize] ?: d.bufferSize,
             adaptiveLiveBufferEnabled = p[Keys.adaptiveLiveBufferEnabled] ?: d.adaptiveLiveBufferEnabled,
             groupSort = p[Keys.groupSort] ?: d.groupSort,
-            timeshiftEnabled = p[Keys.timeshiftEnabled] ?: d.timeshiftEnabled,
+            timeshiftEnabled = false,
             timeshiftMinutes = p[Keys.timeshiftMinutes] ?: d.timeshiftMinutes,
-            rewindAlways = p[Keys.rewindAlways] ?: d.rewindAlways,
+            rewindAlways = false,
             captionsByDefault = p[Keys.captionsByDefault] ?: d.captionsByDefault,
             subtitleAppearance = LiveSubtitleAppearance(
                 sizePercent = p[Keys.subtitleSizePercent] ?: d.subtitleAppearance.sizePercent,
@@ -2355,7 +2360,6 @@ class LiveTvPreferences @Inject internal constructor(
         // buffered until after the initial emission, so callers' drop(1) cannot discard it.
         val observers = mutableListOf<AutoCloseable>()
         try {
-            observers += com.nuvio.vpn.android.VpnPlaybackProtection.observeBackupChanges { externalChanges.trySend(Unit) }
             observers += usenetBackup.observeChanges { externalChanges.trySend(Unit) }
             observers += playbackBackup.observeChanges { externalChanges.trySend(Unit) }
             launch { com.nuvio.tv.settings.sharing.SharingPolicy.state.drop(1).collect { externalChanges.trySend(Unit) } }
@@ -2521,10 +2525,6 @@ class LiveTvPreferences @Inject internal constructor(
         if (!out.has(Keys.cleanVodGroupNames.name)) {
             out.put(Keys.cleanVodGroupNames.name, JSONObject().put("t", "b").put("v", false))
         }
-        val vpnKey = stringPreferencesKey(com.nuvio.vpn.android.VpnBackup.KEY)
-        val vpn = com.nuvio.vpn.android.VpnBackup.prepareExport(context, p[vpnKey])
-        if (p[vpnKey] != null) rawStore.edit { it.remove(vpnKey) }
-        out.put(com.nuvio.vpn.android.VpnBackup.KEY, JSONObject().put("t", "str").put("v", vpn))
         usenetBackup.exportInto(out)
         playbackBackup.exportInto(out)
         sharedSettings.exportInto(out)
@@ -2654,9 +2654,6 @@ class LiveTvPreferences @Inject internal constructor(
         preferenceSettings.validate(data)
         DeviceSettingsBackup.validateLiveChoices(data)
         migrateLegacyUsenet()
-        data.optJSONObject(com.nuvio.vpn.android.VpnBackup.KEY)?.optString("v")?.let {
-            com.nuvio.vpn.android.VpnBackup.restoreSetup(context, it)
-        }
         usenetBackup.restoreFrom(data)
         playbackBackup.restoreFrom(data)
         sharedSettings.restoreFrom(data)

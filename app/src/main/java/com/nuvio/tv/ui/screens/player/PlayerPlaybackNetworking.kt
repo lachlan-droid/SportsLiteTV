@@ -331,7 +331,7 @@ internal object PlayerPlaybackNetworking {
                 setUserAgent(PlayerMediaSourceFactory.DEFAULT_USER_AGENT)
             }
         }
-        val observed = if (recordVpnMedia) com.nuvio.vpn.android.VpnByteBufferDataSources.observe(httpFactory) else httpFactory
+        val observed = httpFactory
         return LoggingDataSourceFactory(observed, "HTTP")
     }
 

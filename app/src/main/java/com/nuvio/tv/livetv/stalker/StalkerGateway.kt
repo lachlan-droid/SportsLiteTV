@@ -22,8 +22,6 @@ import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.data.local.ProfileDataStore
 import com.nuvio.vpn.android.VpnHttpClient
 import com.nuvio.vpn.android.VpnPlaybackProtection
-import com.nuvio.vpn.core.ProtectionMode
-import com.nuvio.vpn.core.StreamRoutePolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -510,12 +508,12 @@ class StalkerGateway @Inject constructor(
 
         internal fun consistentRoutes(
             routing: String, portalUrl: String, mediaUrl: String,
-            route: (URI, ProtectionMode) -> StreamRoutePolicy.Route = VpnPlaybackProtection::playbackRoute,
+
         ): Boolean = runCatching {
-            val mode = ProtectionMode.valueOf(routing.substringBefore(':'))
-            val portal = route(URI(portalUrl), mode)
-            val media = route(URI(mediaUrl), mode)
-            portal != StreamRoutePolicy.Route.BLOCK && portal == media
+            listOf(portalUrl, mediaUrl).all { url ->
+                val uri = URI(url)
+                uri.scheme in setOf("http", "https") && uri.host != null && uri.userInfo == null
+            }
         }.getOrDefault(false)
 
         private fun parsePortalTime(value: String, timezone: String): Long? = runCatching {

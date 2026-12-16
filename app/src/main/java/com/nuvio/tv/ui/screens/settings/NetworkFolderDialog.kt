@@ -113,17 +113,6 @@ internal fun NetworkFolderDialog(
         else { failed = true; status = context.getString(R.string.iptv_network_save_failed) }
     }
 
-    /** In Full app VPN mode, lets [host] past the VPN first (it reconnects). Call off the main thread. */
-    suspend fun letPastVpn(host: String) {
-        runCatching {
-            if (com.nuvio.vpn.android.VpnHomeBypass.fullAppOn(context)) {
-                withContext(Dispatchers.Main) { status = context.getString(R.string.iptv_network_checking_vpn) }
-                NetworkFolderStore.tellVpn(context, NetworkFolderConfig(host = host, share = ""))
-                com.nuvio.vpn.android.VpnHomeBypass.awaitConnected(context, 20_000)
-            }
-        }
-    }
-
     fun testAndSave() {
         val config = configOrNull()
         if (config == null) {
@@ -139,13 +128,8 @@ internal fun NetworkFolderDialog(
         status = context.getString(R.string.iptv_network_checking)
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                letPastVpn(config.activeHost)
                 runCatching { SmbFolder(config).use { it.test() } }
             }
-            // The VPN in Full app mode can be why: say so (and what to do).
-            val vpnTip = if (result.isFailure) withContext(Dispatchers.IO) {
-                runCatching { com.nuvio.vpn.android.VpnHomeBypass.hint(context, config.activeHost) }.getOrNull()
-            } else null
             checking = false
             result.onSuccess { space ->
                 NetworkFolderStore.rememberSpace(context, space)
@@ -154,7 +138,7 @@ internal fun NetworkFolderDialog(
                 save(config)
             }.onFailure { e ->
                 failed = true
-                status = SmbFolder.describe(context, e, config) + (vpnTip?.let { "\n$it" } ?: "")
+                status = SmbFolder.describe(context, e, config)
             }
         }
     }
@@ -172,7 +156,6 @@ internal fun NetworkFolderDialog(
         status = context.getString(R.string.iptv_network_find_signing_in)
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                letPastVpn(c.host)
                 runCatching { SmbDiscovery.listShares(c.host, username, password) }
             }
             checking = false

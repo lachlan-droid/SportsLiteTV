@@ -66,7 +66,6 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var imagePerformancePreferences: ImagePerformancePreferences
     @Inject lateinit var simklAnimeIdPreferenceHolder: SimklAnimeIdPreferenceHolder
     @Inject lateinit var serverUserStateProjection: ServerUserStateProjection
-    @Inject lateinit var onDemandAdultGuard: com.nuvio.tv.livetv.ondemand.OnDemandAdultGuard
     @Inject lateinit var plexArtworkSigner: PlexArtworkSigner
     @Inject lateinit var siloArtworkRefresher: SiloArtworkRefresher
 
@@ -136,21 +135,12 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         registerActivityLifecycleCallbacks(com.nuvio.tv.core.usenet.UsenetAppLifecycle())
         SentryInitializer.start(this, sentrySettingsDataStore)
         PluginRuntimeHooks.onApplicationCreate(this)
-        // Live TV fork: VPN progress lines go into the start-up report.
-        com.nuvio.vpn.android.VpnPlaybackProtection.diagnostics =
-            java.util.function.Consumer { line -> com.nuvio.tv.livetv.model.LiveTvLoadReport.add(line) }
-        // ...and whether it's on and which profile (at start and whenever it changes).
-        com.nuvio.tv.livetv.data.VpnReportLines.start()
-        // ...and whether video is playing (the VPN only checks for a stall while something plays).
-        com.nuvio.tv.livetv.data.VpnPlaybackSignal.start()
         // Live TV fork: let go of guide hours and pictures not on screen when memory runs short.
         com.nuvio.tv.livetv.data.MemoryPressure.start(this)
         // The DNS setting (Live TV settings), before any Live TV or player request.
         com.nuvio.tv.livetv.data.ForkDns.init(this)
-        androidTvChannelSyncService.start()
         serverUserStateProjection.start()
         // Live TV fork: adult On Demand titles never stay in Continue watching.
-        onDemandAdultGuard.start()
         // Load locale synchronously so it's available before Activity.attachBaseContext.
         // SharedPreferences reads are fast (cached in memory after first access).
         val tag = getSharedPreferences("app_locale", Context.MODE_PRIVATE)
@@ -230,7 +220,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
             }
             .memoryCache {
                 if (lowRam) {
-                    val bytes = (MemoryBudget.heapMb * 1024L * 1024L / 16).coerceAtMost(18L * 1024 * 1024)
+                    val bytes = (MemoryBudget.heapMb * 1024L * 1024L / 16).coerceAtMost(12L * 1024 * 1024)
                     return@memoryCache MemoryCache.Builder().maxSizeBytes(bytes).build().also(PlaybackImageCache::attach)
                 }
                 val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager

@@ -271,35 +271,6 @@ fun SportsSettingsContent(
                     ChannelChecksSetting(viewModel.repo)
                 }
             }
-            item(key = "reminders") {
-                SettingsGroupCard(title = stringResource(R.string.iptv_sports_reminders)) {
-                    SettingsToggleRow(
-                        stringResource(R.string.iptv_sports_remind_my_teams),
-                        stringResource(R.string.iptv_sports_remind_my_teams_hint),
-                        s.remindMyTeams,
-                        { update { it.copy(remindMyTeams = !it.remindMyTeams) } }
-                    )
-                    SettingsActionRow(
-                        title = stringResource(R.string.iptv_sports_how_early),
-                        subtitle = stringResource(R.string.iptv_sports_how_early_hint),
-                        value = remindLabel(s.remindMinutes),
-                        leadingIcon = Icons.Default.Notifications,
-                        onClick = { dialog = "remind" }
-                    )
-                    SettingsToggleRow(
-                        stringResource(R.string.iptv_sports_auto_switch_game),
-                        stringResource(R.string.iptv_sports_auto_switch_game_hint),
-                        s.autoSwitch,
-                        { update { it.copy(autoSwitch = !it.autoSwitch) } }
-                    )
-                    SettingsToggleRow(
-                        stringResource(R.string.iptv_sports_scoring_alerts),
-                        stringResource(R.string.iptv_sports_scoring_alerts_hint),
-                        s.scoringAlerts,
-                        { update { it.copy(scoringAlerts = !it.scoringAlerts) } }
-                    )
-                }
-            }
             item(key = "channels") {
                 SettingsGroupCard(title = stringResource(R.string.home_rows_channels_title)) {
                     // The same Channel Order as Live TV settings (Backups, Quick Channels and game pages).
