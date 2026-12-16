@@ -29,6 +29,8 @@ Account sign-in requires authorised `NUVIO_SUPABASE_URL` and `NUVIO_SUPABASE_ANO
 
 ## Verification and maintenance
 
+Run `./gradlew -p policy-tests test` with JDK 17 to test the refresh queue, scheduling and video buffer limits. This standalone suite uses the production Kotlin files directly. The broader upstream Android test suite still references removed VPN modules and has not been ported.
+
 * Use a test account with multiple channels carrying the same event. Turn off one test stream mid-game and verify that the next matching channel plays. Check sports standings, team following and the remote's directional pad, OK and Back.
 * Check a failed login, empty playlist, manual retry, offline restart and a large guide. Ensure an update cannot discard existing favourites or replace good data with an empty playlist.
 * Compare cold start, total PSS from `adb shell dumpsys meminfo tv.sportslite.player.debug`, guide scrolling, 20 channel changes and a 30-minute stream on 1 GB and 2 GB hardware. Test matching upstream and fork builds with the same account and channel. Record device model, app version and results before making performance claims.
